@@ -77,6 +77,11 @@ def _describe_exit(trade, entry, entry_price):
             text += (f' (entry ${float(entry_price):.2f} - {float(mult):g} x ATR {float(atr):.2f}'
                      f' = ${float(entry_price) - float(mult) * float(atr):.2f})')
         return text
+    if note.startswith('strategy:'):
+        from strategy_library import STRATEGIES
+        key = note.partition(':')[2]
+        info = STRATEGIES.get(key)
+        return f'Strategy exit ({info.name}): {info.exit_rule[0].lower()}{info.exit_rule[1:]}' if info else f'Strategy exit ({key})'
     if note == 'strategy':
         return 'Strategy exit: short SMA fell below long SMA with ADX confirming the trend'
     return f'{note} (bot)' if note else UNRECORDED_EXIT

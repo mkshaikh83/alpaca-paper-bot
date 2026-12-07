@@ -19,6 +19,7 @@ from database import get_setting, get_symbol_strategy
 from entry_store import atr_for_stop, close_entry, open_entry, record_entry, update_high_water
 import exit_policy
 import market_hours
+import strategy_library
 from service_lifecycle import ServiceRun
 from trade_logger import (finish_cycle, log_account_snapshot, log_indicator_snapshot, log_position_snapshot, log_trade, start_cycle)
 
@@ -231,29 +232,20 @@ def run(symbols: list[str], interval: int, use_risk_sizing: bool, fixed_qty: int
             cycle_pools = pool_manager.status(cycle_positions)
             log_account_snapshot(float(account.equity), float(account.cash), float(account.buying_power), cycle_pools["global_limit"], cycle_pools["global_used"], cycle_pools["global_remaining"])
             for symbol in symbols:
-                df = drop_incomplete_today_bar(feed.get_historical_bars(symbol, days=90))
+                strategy_settings = get_symbol_strategy(symbol)
+                effective = strategy_settings["effective"]
+                params = strategy_library.params_from(effective, get_setting)
+                active_key = effective["strategy"]
+                # A position is exited by the strategy that opened it, even after a switch.
+                owner_entry = open_entry(symbol)
+                owner_key = (owner_entry or {}).get("strategy")
+                owner_key = owner_key if strategy_library.is_known(owner_key) else None
+                keys = {active_key} | ({owner_key} if owner_key else set())
+                df = drop_incomplete_today_bar(feed.get_historical_bars(symbol, days=strategy_library.history_days(keys, params)))
                 if df.empty:
                     print(f"[{datetime.now()}] {symbol}: no confirmed bars; skipping.")
                     continue
-
-                strategy_settings = get_symbol_strategy(symbol)
-                effective = strategy_settings["effective"]
-                df = add_moving_averages(df)
-                # Apply per-symbol SMA windows after the shared indicator preparation.
-                df["sma_short"] = df["close"].rolling(int(effective["short_window"])).mean()
-                df["sma_long"] = df["close"].rolling(int(effective["long_window"])).mean()
-                df = add_adx(df)
-                last_ready = df.dropna(subset=["sma_short", "sma_long", "adx"])
-                if last_ready.empty:
-                    print(f"[{datetime.now()}] {symbol}: insufficient bars for configured SMA windows; skipping.")
-                    continue
-                last_for_signal = last_ready.iloc[-1]
-                if float(last_for_signal["adx"]) < float(effective["adx_threshold"]):
-                    signal = "HOLD"
-                elif float(last_for_signal["sma_short"]) > float(last_for_signal["sma_long"]):
-                    signal = "BUY"
-                else:
-                    signal = "SELL"
+                df = strategy_library.add_base_indicators(df, params)
                 latest_bar = feed.get_latest_bar(symbol)
                 live_price = float(latest_bar.close)
                 last = df.iloc[-1]
@@ -270,16 +262,26 @@ def run(symbols: list[str], interval: int, use_risk_sizing: bool, fixed_qty: int
                 unrealized_pl = position.get("unrealized_pl")
                 if unrealized_pl is None and current_qty and entry_price:
                     unrealized_pl = (live_price - float(entry_price)) * float(position.get("signed_qty", -current_qty if position_side=="short" else current_qty))
+                holding_long_now = current_qty > 0 and position_side == "long"
+                decide_key = owner_key if (holding_long_now and owner_key) else active_key
+                decision = strategy_library.decide(df, decide_key, params, holding=holding_long_now)
+                signal = decision.signal
+                if not decision.ready:
+                    print(f"[{datetime.now()}] {symbol}: {decide_key} {decision.reason}; no new signal, stops stay active.")
+                if holding_long_now and owner_key and owner_key != active_key:
+                    print(f"[{datetime.now()}] {symbol}: position opened by {owner_key}; its exits follow {owner_key} "
+                          f"until it closes (new entries use {active_key}).")
                 log_position_snapshot(symbol, current_qty, entry_price, live_price, market_value, unrealized_pl, signed_qty=position.get("signed_qty", -current_qty if position_side=="short" else current_qty), position_side=position_side)
                 log_indicator_snapshot(symbol, float(last["sma_short"]), float(last["sma_long"]), float(last["adx"]), close_price=float(last["close"]), atr=float(last["atr"]), signal=signal)
                 processed += 1
 
                 print(
-                    f"[{datetime.now()}] {symbol} price=${live_price:.2f} signal={signal} "
+                    f"[{datetime.now()}] {symbol} price=${live_price:.2f} strategy={decide_key} signal={signal} "
                     f"position={current_qty:g} symbol_pool=${symbol_pool['used']:,.2f}/"
                     f"{'UNLIMITED' if symbol_pool['unlimited'] else '$' + format(symbol_pool['limit'], ',.2f')} "
                     f"global=${pools['global_used']:,.2f}/"
                     f"${pools['global_limit']:,.2f}"
+                    + (f" ({decision.reason})" if decision.ready and decision.reason else "")
                 )
 
                 short_action = (process_short_symbol(executor, symbol, position, last, live_price, signal, config.SYMBOL_CONFIG.get(symbol, {}), config.SHORT_EXECUTION_ENABLED, config.MAX_OPEN_SHORT_POSITIONS)
@@ -378,13 +380,14 @@ def run(symbols: list[str], interval: int, use_risk_sizing: bool, fixed_qty: int
                         "BUY",
                         qty,
                         live_price,
-                        note=f"pool=${budget:.2f}; max_pct={config.MAX_POSITION_PCT:.2f}",
+                        note=f"pool=${budget:.2f}; max_pct={config.MAX_POSITION_PCT:.2f}; strategy={active_key}",
                         alpaca_order_id=str(order.id),
                     )
                     record_entry(symbol, qty, live_price, float(last["atr"]),
                                  float(effective["atr_stop_multiplier"]),
                                  sma_short=float(last["sma_short"]), sma_long=float(last["sma_long"]),
-                                 adx=float(last["adx"]), signal=signal, alpaca_order_id=order.id)
+                                 adx=float(last["adx"]), signal=signal, alpaca_order_id=order.id,
+                                 strategy=active_key)
                     print(f"[{datetime.now()}] BUY {qty} {symbol} @ approximately ${live_price:.2f}")
 
                 elif signal == "SELL" and current_qty > 0:
@@ -398,9 +401,10 @@ def run(symbols: list[str], interval: int, use_risk_sizing: bool, fixed_qty: int
                         order = executor.submit_market_order(symbol, current_qty, "SELL", reason="strategy")
                         if order is not None:
                             orders_submitted += 1
-                            log_trade(symbol, "SELL", current_qty, live_price, note="strategy",
+                            note = strategy_library.exit_note(decide_key)
+                            log_trade(symbol, "SELL", current_qty, live_price, note=note,
                                       alpaca_order_id=str(order.id))
-                            close_entry(symbol, "strategy")
+                            close_entry(symbol, note)
                             print(f"[{datetime.now()}] SELL {current_qty:g} {symbol} @ approximately ${live_price:.2f}")
 
         except KeyboardInterrupt:

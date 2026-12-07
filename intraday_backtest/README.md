@@ -42,6 +42,17 @@ Needs only the `*_1day.csv` files from `fetch_data.py`. It runs the bot's own en
 `exit_policy.py` here is a copy of the bot's `app/exit_policy.py`, so the study tests the live rules exactly.
 Prefer a policy that wins on most symbols AND in total; daily trading makes few trades, so one stock proves nothing.
 
+## Strategy comparison (daily bars): which strategy suits which stock?
+
+```powershell
+py strategy_study.py --symbols ACN,AAPL,SPY,NVDA,SMCI,CRWD --cost-bps 5
+```
+
+Runs the bot's four switchable strategies (`sma_adx`, `donchian`, `rsi2`, `macd`) with the same stops, loss guard and costs, using
+the bot's own `../app/strategy_library.py`. Writes `results_strategies\report.md` with results, per-symbol returns, buy and hold,
+and the best strategy per symbol. `--strategies donchian,rsi2` limits the list; the exit options match `run_backtest.py`.
+Choose by the pattern across many symbols, not by one stock's best number.
+
 ## Reading the report
 
 1. **Look at the cost table first.** If average profit per trade is not clearly positive at 5 and 10 bps per side, stop there.

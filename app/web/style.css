@@ -53,3 +53,4 @@
 .operations-history{margin-top:24px}.operations-history select{background:var(--panel2);color:var(--text);border:1px solid var(--line);padding:9px;border-radius:7px}.pager{display:flex;justify-content:center;align-items:center;gap:12px;margin-top:14px}.operations-history details summary{cursor:pointer;color:var(--cyan)}.operations-history pre{max-width:520px;max-height:220px}
 /* V22.2.3 single System composition */
 #app>.service-lifecycle,#app>.operations-centre,#app>.section{margin-bottom:18px}.history-title{margin-top:26px}.operations-centre .operation-actions button{min-height:40px}
+.strategy-active td{background:rgba(80,160,255,.08)} .strategy-switch label{display:block;margin:10px 0} .strategy-guard input{width:auto;margin-right:6px}
