@@ -53,6 +53,17 @@ def update_high_water(symbol, price):
     return new
 
 
+def last_stop_out(symbol):
+    """The symbol's most recent closed entry if it was closed by a protective stop, else None."""
+    initialize()
+    with connect() as db:
+        row = db.execute("SELECT * FROM position_entries WHERE symbol=? AND closed_at IS NOT NULL "
+                         "ORDER BY closed_at DESC, id DESC LIMIT 1", (symbol.upper(),)).fetchone()
+    if row and str(row["exit_reason"] or "").startswith("stop-loss"):
+        return dict(row)
+    return None
+
+
 def close_entry(symbol, reason):
     """Mark the symbol's open entry closed. Returns how many rows were closed."""
     initialize()

@@ -250,6 +250,18 @@ def decide(df: pd.DataFrame, key: str, p: dict, holding: bool) -> Decision:
     return Decision("HOLD", key, True, info)
 
 
+def fresh_signal_since(df: pd.DataFrame, key: str, p: dict, since_date) -> bool:
+    """True if the strategy's entry rule has been OFF on at least one completed daily bar dated on or after
+    `since_date` (a date). Used after a stop-out: the bot only buys the symbol again once the BUY signal has
+    switched off and back on, instead of re-entering the next morning because a trend signal is still 'on'."""
+    if df.empty:
+        return False
+    entry, _, _ = conditions(df, key, p)
+    dates = pd.Series([pd.Timestamp(t).date() for t in df.index], index=df.index)
+    after = dates >= since_date
+    return bool((~entry[after]).any())
+
+
 def exit_note(key: str) -> str:
     """Trade note for a strategy exit: plain 'strategy' for the original strategy (unchanged history), else tagged."""
     key = resolve(key)

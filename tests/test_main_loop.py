@@ -95,8 +95,12 @@ def run_one_cycle():
     """One full pass of main.run(), then stop (the sleep between cycles raises KeyboardInterrupt)."""
     with mock.patch.object(main, "DataFeed", FakeFeed), mock.patch.object(main, "Executor", FakeExecutor), \
             mock.patch.object(main.time, "sleep", side_effect=KeyboardInterrupt), \
-            mock.patch("builtins.print"):
+            mock.patch("builtins.print") as printed:
         main.run([SYMBOL], interval=1, use_risk_sizing=False, fixed_qty=29)
+    # A crash inside the loop is caught and logged, and it also stops orders: never let that pass as "held".
+    errors = [" ".join(map(str, c.args)) for c in printed.call_args_list if "ERROR:" in " ".join(map(str, c.args))]
+    if errors:
+        raise AssertionError("the bot logged an error during the cycle: " + errors[0])
 
 
 class _LoopCase(unittest.TestCase):
@@ -441,6 +445,83 @@ class StrategySwitchLoopTests(_LoopCase):
         FakeFeed.price = 295.0                                   # under the ATR stop (299), above the 10% floor
         run_one_cycle()
         self.assertEqual([o["reason"] for o in self.sells()], ["stop-loss"])
+
+
+class FreshSignalAfterStopLoopTests(_LoopCase):
+    """After a stop-loss the bot must not buy the symbol straight back while a trend signal is still 'on'."""
+
+    def tearDown(self):
+        database.set_global_strategy("sma_adx")
+        database.set_setting("reentry_requires_fresh_signal", "true", "bool", database.DEFAULTS["reentry_requires_fresh_signal"][2])
+
+    def stop_out(self):
+        self.buy()
+        FakeFeed.price = FakeExecutor.positions[SYMBOL]["entry_price"] - self.entry()["atr"] * 2.5 - 1.0
+        run_one_cycle()
+        self.assertEqual(FakeExecutor.orders[-1]["reason"], "stop-loss")
+        self.assertNotIn(SYMBOL, FakeExecutor.positions)
+        FakeFeed.price = 319.0                                       # recovered: the uptrend still says BUY
+
+    @staticmethod
+    def backdate_stop(days):
+        when = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        with database.connect() as db:
+            db.execute("UPDATE position_entries SET closed_at=? WHERE closed_at IS NOT NULL", (when,))
+
+    def buys(self):
+        return [o for o in FakeExecutor.orders if o["side"] == "BUY"]
+
+    def test_no_rebuy_while_the_buy_signal_never_switched_off(self):
+        self.stop_out()
+        run_one_cycle()
+        self.assertEqual(len(self.buys()), 1, "must not buy back the morning after a stop")
+        self.backdate_stop(5)                                        # days have passed, but the signal stayed on throughout
+        run_one_cycle()
+        self.assertEqual(len(self.buys()), 1)
+
+    def test_rebuy_once_the_signal_has_switched_off_and_on_again(self):
+        database.set_global_strategy("donchian")                     # entry is 'on' only on breakout days
+        steady = make_bars(range_width=8.0)
+        breakout = steady.copy()
+        breakout.iloc[-1, breakout.columns.get_loc("close")] = float(steady["close"].iloc[-1]) + 10
+        breakout.iloc[-1, breakout.columns.get_loc("high")] = float(steady["close"].iloc[-1]) + 11
+        FakeFeed.bars = breakout
+        self.stop_out()
+        run_one_cycle()
+        self.assertEqual(len(self.buys()), 1, "stopped today: no completed bar since, so still waiting")
+        self.backdate_stop(4)                                        # bars after the stop had no breakout (signal off) ...
+        run_one_cycle()                                              # ... and yesterday broke out again (signal on)
+        self.assertEqual(len(self.buys()), 2)
+
+    def test_setting_off_restores_immediate_rebuy(self):
+        database.set_setting("reentry_requires_fresh_signal", "false", "bool", "test")
+        self.stop_out()
+        run_one_cycle()
+        self.assertEqual(len(self.buys()), 2)
+
+    def test_only_stops_count_a_strategy_exit_does_not_block(self):
+        self.buy()
+        with database.connect() as db:                               # the last exit was a strategy exit, not a stop
+            db.execute("UPDATE position_entries SET closed_at=?, exit_reason='strategy'", (database.now(),))
+        FakeExecutor.positions.pop(SYMBOL)
+        run_one_cycle()
+        self.assertEqual(len(self.buys()), 2)
+
+    def test_high_water_includes_daily_closes_since_entry(self):
+        # regression: highest_close_since() swallowed a NameError (pandas not imported) and returned None
+        df = make_bars(range_width=8.0)
+        entered = (pd.Timestamp(df.index[-10]) + pd.Timedelta(hours=15)).isoformat()
+        self.assertEqual(main.highest_close_since(df, {"entered_at": entered}), float(df["close"].iloc[-1]))
+
+    def test_every_kind_of_stop_counts(self):
+        for reason in ("stop-loss:max-loss", "stop-loss:trailing"):
+            with database.connect() as db:
+                db.execute("DELETE FROM position_entries")
+            entry_store.record_entry(SYMBOL, 29, 319.0, 8.0, 2.5, strategy="sma_adx")
+            entry_store.close_entry(SYMBOL, reason)
+            FakeExecutor.orders = []
+            run_one_cycle()
+            self.assertEqual(self.buys(), [], reason)
 
 
 class MarketHoursPureTests(unittest.TestCase):

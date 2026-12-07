@@ -42,6 +42,7 @@ DEFAULTS = {
  "min_exit_profit_pct":("0","float","Minimum % gain over entry before a strategy exit may sell (0 = break-even)"),
  "max_loss_pct":("10","float","Hard stop: sell if the price falls this % below entry, even if the ATR stop is wider (0 disables)"),
  "trailing_atr_mult":("0","float","Trailing stop distance in entry-ATRs below the highest price since entry (0 disables)"),
+ "reentry_requires_fresh_signal":("true","bool","After a stop-loss, only buy the symbol again once its BUY signal has switched off and back on"),
  "strategy":("sma_adx","str","Entry strategy for every symbol without its own choice (see strategy_library.py)"),
  "donchian_entry_days":("20","int","Donchian: buy on a close above the highest high of this many previous days"),
  "donchian_exit_days":("10","int","Donchian: sell on a close below the lowest low of this many previous days"),

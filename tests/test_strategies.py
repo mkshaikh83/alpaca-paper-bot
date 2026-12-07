@@ -144,6 +144,21 @@ class MacdTests(unittest.TestCase):
         self.assertEqual(sl.decide(prepared(down), "macd", P, holding=False).signal, "HOLD")
 
 
+class FreshSignalTests(unittest.TestCase):
+    def test_signal_must_have_been_off_on_or_after_the_stop_date(self):
+        df = prepared([100.0] * 30 + [103.0, 101.0, 104.0])         # donchian entry: on, off, on for the last 3 bars
+        d = [pd.Timestamp(t).date() for t in df.index]
+        self.assertTrue(sl.fresh_signal_since(df, "donchian", P, d[-3]), "the off day after the stop resets it")
+        self.assertFalse(sl.fresh_signal_since(df, "donchian", P, d[-1]), "only an 'on' day since the stop")
+        up = prepared(list(100 + np.arange(120) * 1.0), spread=8.0)
+        self.assertFalse(sl.fresh_signal_since(up, "sma_adx", P, pd.Timestamp(up.index[-10]).date()), "trend on throughout")
+
+    def test_no_bars_since_the_stop_means_not_yet(self):
+        df = prepared([100.0] * 30)
+        later = (pd.Timestamp(df.index[-1]) + pd.Timedelta(days=1)).date()
+        self.assertFalse(sl.fresh_signal_since(df, "donchian", P, later))
+
+
 class HistoryAndParamsTests(unittest.TestCase):
     def test_history_days_cover_every_strategy(self):
         for k in sl.STRATEGIES:
