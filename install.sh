@@ -7,7 +7,7 @@ DB="$APP/data/alpaca.db"
 # Some zip clients/download paths don't preserve the executable bit on
 # extraction. Re-assert it here rather than depend on that, since this
 # script directly execs validate_install.sh later.
-chmod +x "$ROOT/install.sh" "$ROOT/uninstall.sh" "$ROOT/validate_install.sh" 2>/dev/null || true
+chmod +x "$ROOT/install.sh" "$ROOT/uninstall.sh" "$ROOT/validate_install.sh" "$ROOT/update.sh" 2>/dev/null || true
 [ -f "$ROOT/app/main.py" ] && [ -f "$ROOT/app/web_app.py" ] && [ -f "$ROOT/systemd/alpaca-paper-bot.service" ] || { echo 'ERROR: incomplete package' >&2; exit 1; }
 command -v apt-get >/dev/null 2>&1 || { echo 'ERROR: this installer requires Debian, Ubuntu, or Raspberry Pi OS with apt-get' >&2; exit 1; }
 for script in "$ROOT/install.sh" "$ROOT/uninstall.sh" "$ROOT/validate_install.sh"; do sh -n "$script"; done

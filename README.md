@@ -88,3 +88,34 @@ Choose how the bot decides when to buy and when to sell, globally or per symbol,
   `strategy` (SMA/ADX, unchanged) or `strategy:<key>`. BUY notes carry `strategy=<key>`.
 - **API:** `GET /api/strategies`, `PUT /api/strategies/global {"strategy": key}`, `PUT /api/strategies/symbol/<SYMBOL> {"strategy": key|null}`.
 - **Before switching**, compare them on real history: `py intraday_backtest\strategy_study.py --symbols ...` (see that folder's README).
+
+## Installing and updating from GitHub
+
+**New server** (Debian, Ubuntu or Raspberry Pi OS):
+
+```bash
+git clone https://github.com/mkshaikh83/alpaca-paper-bot.git
+cd alpaca-paper-bot
+sudo sh install.sh
+```
+
+The repository is private, so the server needs GitHub access to clone (a personal access token or a deploy key).
+`install.sh` asks for the Alpaca paper keys, the first symbol and pool, and the dashboard login, then installs everything.
+
+**Existing server** (keeps your keys, settings, symbols, trades and history):
+
+```bash
+cd ~/alpaca-paper-bot
+git pull
+sudo sh update.sh
+```
+
+`update.sh` checks the package, backs up the installed code and the database to `/opt/alpaca-paper-bot/data/backups`,
+copies the new code, updates Python packages only when `requirements.txt` changed, refreshes the systemd, nginx and
+logrotate files only when they changed, restarts both services and checks they stay up and answer the health check. If
+any of that fails it puts the previous code back automatically. It keeps the 10 newest backups.
+
+- Undo the last update: `sudo sh update.sh --rollback` (or `--rollback /opt/alpaca-paper-bot/data/backups/code-YYYYMMDD-HHMMSS`).
+- A rollback restores code, not the database: schema changes are additive, so older code still runs on the newer database.
+  To restore data as well, stop both services and copy a `alpaca-YYYYMMDD-HHMMSS.db` backup over `data/alpaca.db`.
+- Do not re-run `install.sh` to update: it asks for the keys again and resets the initial symbol's pool.
