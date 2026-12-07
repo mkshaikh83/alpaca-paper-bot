@@ -431,6 +431,26 @@ def health():return jsonify({'ok':True,'database':str(DB_PATH)})
 @app.get(BASE_PATH+'/')
 @app.get(BASE_PATH+'/<path:path>')
 def spa(path=''):return send_from_directory(STATIC_DIR,'index.html')
+# Switchable strategies (strategy_library.py)
+@app.get(BASE_PATH+'/api/strategies')
+def api_strategies():
+    try:return jsonify(strategy_payload())
+    except Exception as e:return jsonify({'error':str(e)}),400
+
+@app.put(BASE_PATH+'/api/strategies/global')
+def api_strategies_global():
+    body=request.get_json() or {}
+    try:return jsonify({'global':apply_global_strategy(str(body.get('strategy') or ''),request.remote_addr)})
+    except Exception as e:return jsonify({'error':str(e)}),400
+
+@app.put(BASE_PATH+'/api/strategies/symbol/<symbol>')
+def api_strategies_symbol(symbol):
+    body=request.get_json() or {}
+    key=body.get('strategy')
+    if key is not None and not isinstance(key,str):return jsonify({'error':'strategy must be a strategy key or null'}),400
+    try:return jsonify(apply_symbol_strategy(symbol,key or None,request.remote_addr))
+    except Exception as e:return jsonify({'error':str(e)}),400
+
 # V21.6.4 symbol strategy override API
 @app.get(BASE_PATH+'/api/symbol/<symbol>/strategy')
 def api_symbol_strategy(symbol):

@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS bot_cycles (id INTEGER PRIMARY KEY AUTOINCREMENT, sta
 CREATE INDEX IF NOT EXISTS ix_bot_cycles_started ON bot_cycles(started_at);
 CREATE TABLE IF NOT EXISTS service_events (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL, level TEXT NOT NULL, event_type TEXT NOT NULL, message TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_trades_symbol_time ON trades(symbol,timestamp);
-CREATE TABLE IF NOT EXISTS position_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, entered_at TEXT NOT NULL, qty REAL, price REAL, atr REAL NOT NULL, atr_stop_multiplier REAL, sma_short REAL, sma_long REAL, adx REAL, signal TEXT, source TEXT NOT NULL DEFAULT 'bot', alpaca_order_id TEXT, closed_at TEXT, exit_reason TEXT, high_water REAL);
+CREATE TABLE IF NOT EXISTS position_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, entered_at TEXT NOT NULL, qty REAL, price REAL, atr REAL NOT NULL, atr_stop_multiplier REAL, sma_short REAL, sma_long REAL, adx REAL, signal TEXT, source TEXT NOT NULL DEFAULT 'bot', alpaca_order_id TEXT, closed_at TEXT, exit_reason TEXT, high_water REAL, strategy TEXT);
 CREATE INDEX IF NOT EXISTS ix_position_entries_symbol ON position_entries(symbol,closed_at);
 CREATE INDEX IF NOT EXISTS ix_orders_status ON orders(status,updated_at);
 CREATE INDEX IF NOT EXISTS ix_positions_symbol_time ON position_snapshots(symbol,timestamp);
@@ -41,7 +41,17 @@ DEFAULTS = {
  "protect_signal_exit_at_loss":("true","bool","Strategy (SMA/ADX) exits only sell when the position is at a profit; at a loss the stop-loss protects it"),
  "min_exit_profit_pct":("0","float","Minimum % gain over entry before a strategy exit may sell (0 = break-even)"),
  "max_loss_pct":("10","float","Hard stop: sell if the price falls this % below entry, even if the ATR stop is wider (0 disables)"),
- "trailing_atr_mult":("0","float","Trailing stop distance in entry-ATRs below the highest price since entry (0 disables)")
+ "trailing_atr_mult":("0","float","Trailing stop distance in entry-ATRs below the highest price since entry (0 disables)"),
+ "strategy":("sma_adx","str","Entry strategy for every symbol without its own choice (see strategy_library.py)"),
+ "donchian_entry_days":("20","int","Donchian: buy on a close above the highest high of this many previous days"),
+ "donchian_exit_days":("10","int","Donchian: sell on a close below the lowest low of this many previous days"),
+ "rsi_period":("2","int","RSI pullback: RSI period"),
+ "rsi_entry_below":("10","float","RSI pullback: buy when RSI is below this"),
+ "rsi_trend_sma":("200","int","RSI pullback: only buy above this long-term SMA"),
+ "rsi_exit_sma":("5","int","RSI pullback: sell on a close above this short SMA"),
+ "macd_fast":("12","int","MACD fast EMA"),
+ "macd_slow":("26","int","MACD slow EMA"),
+ "macd_signal":("9","int","MACD signal EMA")
 }
 def now(): return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -95,6 +105,7 @@ def initialize(path: Path|None=None, force: bool=False):
         if "position_side" not in position_columns: db.execute("ALTER TABLE position_snapshots ADD COLUMN position_side TEXT")
         entry_columns={row["name"] for row in db.execute("PRAGMA table_info(position_entries)")}
         if "high_water" not in entry_columns: db.execute("ALTER TABLE position_entries ADD COLUMN high_water REAL")
+        if "strategy" not in entry_columns: db.execute("ALTER TABLE position_entries ADD COLUMN strategy TEXT")
         order_columns={row["name"] for row in db.execute("PRAGMA table_info(orders)")}
         if "position_effect" not in order_columns: db.execute("ALTER TABLE orders ADD COLUMN position_effect TEXT")
         for key,(value,kind,desc) in DEFAULTS.items(): db.execute("INSERT OR IGNORE INTO settings VALUES(?,?,?,?,?)",(key,value,kind,desc,now()))
@@ -135,6 +146,8 @@ def ensure_symbol_strategy_schema():
             updated_at TEXT NOT NULL,
             FOREIGN KEY(symbol) REFERENCES symbols(symbol) ON DELETE CASCADE
         )""")
+        columns={row["name"] for row in db.execute("PRAGMA table_info(symbol_strategy_overrides)")}
+        if "strategy" not in columns: db.execute("ALTER TABLE symbol_strategy_overrides ADD COLUMN strategy TEXT")
 
 def get_symbol_strategy(symbol):
     ensure_symbol_strategy_schema()
@@ -152,7 +165,12 @@ def get_symbol_strategy(symbol):
     if enabled:
         for key in effective:
             if record.get(key) is not None: effective[key]=record[key]
-    return {'symbol':str(symbol).upper(),'override_enabled':enabled,'defaults':defaults,'overrides':{k:record.get(k) for k in defaults},'effective':effective,'updated_at':record.get('updated_at')}
+    from strategy_library import resolve
+    global_strategy=resolve(get_setting('strategy','sma_adx',str))
+    choice=record.get('strategy') or None
+    effective['strategy']=resolve(choice) if choice else global_strategy
+    return {'symbol':str(symbol).upper(),'override_enabled':enabled,'defaults':defaults,'overrides':{k:record.get(k) for k in defaults},'effective':effective,'updated_at':record.get('updated_at'),
+            'strategy_choice':choice,'strategy_source':'symbol' if choice else 'global','global_strategy':global_strategy}
 
 def set_symbol_strategy(symbol, override_enabled, short_window=None, long_window=None, adx_threshold=None, atr_stop_multiplier=None):
     ensure_symbol_strategy_schema(); symbol=str(symbol).upper().strip()
@@ -173,6 +191,23 @@ def set_symbol_strategy(symbol, override_enabled, short_window=None, long_window
         db.execute("""INSERT INTO symbol_strategy_overrides(symbol,override_enabled,short_window,long_window,adx_threshold,atr_stop_multiplier,updated_at)
         VALUES(?,?,?,?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET override_enabled=excluded.override_enabled,short_window=excluded.short_window,long_window=excluded.long_window,adx_threshold=excluded.adx_threshold,atr_stop_multiplier=excluded.atr_stop_multiplier,updated_at=excluded.updated_at""",
         (symbol,1 if override_enabled else 0,values['short_window'],values['long_window'],values['adx_threshold'],values['atr_stop_multiplier'],now()))
+    return get_symbol_strategy(symbol)
+
+def set_global_strategy(key):
+    from strategy_library import is_known
+    if not is_known(key): raise ValueError(f'Unknown strategy: {key}')
+    set_setting('strategy', key, 'str', DEFAULTS['strategy'][2])
+    return key
+
+def set_symbol_strategy_choice(symbol, key):
+    """key=None (or '') removes the symbol's own choice so it follows the global strategy again."""
+    from strategy_library import is_known
+    ensure_symbol_strategy_schema(); symbol=str(symbol).upper().strip(); key=key or None
+    if key is not None and not is_known(key): raise ValueError(f'Unknown strategy: {key}')
+    with connect() as db:
+        if not db.execute('SELECT 1 FROM symbols WHERE symbol=?',(symbol,)).fetchone(): raise ValueError('Unknown symbol')
+        db.execute("""INSERT INTO symbol_strategy_overrides(symbol,override_enabled,strategy,updated_at) VALUES(?,0,?,?)
+        ON CONFLICT(symbol) DO UPDATE SET strategy=excluded.strategy,updated_at=excluded.updated_at""",(symbol,key,now()))
     return get_symbol_strategy(symbol)
 
 ensure_symbol_strategy_schema()

@@ -16,7 +16,7 @@ from database import connect, initialize, now
 
 
 def record_entry(symbol, qty, price, atr, multiplier=None, sma_short=None, sma_long=None,
-                 adx=None, signal="BUY", source="bot", alpaca_order_id=None):
+                 adx=None, signal="BUY", source="bot", alpaca_order_id=None, strategy=None):
     """Store a new open entry. Any older still-open row for the symbol is closed first."""
     initialize()
     symbol = symbol.upper()
@@ -25,9 +25,9 @@ def record_entry(symbol, qty, price, atr, multiplier=None, sma_short=None, sma_l
                    (now(), "superseded by a newer entry", symbol))
         cur = db.execute(
             "INSERT INTO position_entries(symbol,entered_at,qty,price,atr,atr_stop_multiplier,sma_short,"
-            "sma_long,adx,signal,source,alpaca_order_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            "sma_long,adx,signal,source,alpaca_order_id,strategy) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (symbol, now(), qty, price, float(atr), multiplier, sma_short, sma_long, adx, signal, source,
-             str(alpaca_order_id) if alpaca_order_id else None))
+             str(alpaca_order_id) if alpaca_order_id else None, strategy))
         return cur.lastrowid
 
 

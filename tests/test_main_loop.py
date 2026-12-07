@@ -47,7 +47,10 @@ class FakeFeed:
     bars = None
     price = None
 
+    requested_days = []
+
     def get_historical_bars(self, symbol, days=90):
+        FakeFeed.requested_days.append(days)
         return FakeFeed.bars.copy()
 
     def get_latest_bar(self, symbol):
@@ -349,6 +352,95 @@ class ExitPolicyLoopTests(_LoopCase):
         FakeFeed.price = 325.0
         run_one_cycle()
         self.assertEqual(self.sells(), [])
+
+
+class StrategySwitchLoopTests(_LoopCase):
+    """Switching strategy through the real main.run() loop: entries follow the chosen strategy, an open position
+    keeps the exits of the strategy that opened it, and stops work even when a strategy lacks history."""
+
+    def setUp(self):
+        super().setUp()
+        FakeFeed.requested_days = []
+        self.set_global("sma_adx")
+
+    def tearDown(self):
+        self.set_global("sma_adx")
+        with database.connect() as db:
+            db.execute("DELETE FROM symbol_strategy_overrides")
+
+    @staticmethod
+    def set_global(key):
+        database.set_global_strategy(key)
+
+    @staticmethod
+    def with_last_close(df, close):
+        df = df.copy()
+        df.iloc[-1, df.columns.get_loc("close")] = close
+        df.iloc[-1, df.columns.get_loc("open")] = close
+        df.iloc[-1, df.columns.get_loc("high")] = close + 1
+        df.iloc[-1, df.columns.get_loc("low")] = close - 1
+        return df
+
+    def sells(self):
+        return [o for o in FakeExecutor.orders if o["side"] == "SELL"]
+
+    def test_global_switch_changes_how_new_positions_are_entered(self):
+        self.set_global("donchian")
+        steady = make_bars(range_width=8.0)                      # uptrend, but no close above the 20-day high
+        FakeFeed.bars = steady
+        run_one_cycle()
+        self.assertEqual(FakeExecutor.orders, [], "sma_adx would buy this uptrend; donchian waits for a breakout")
+        FakeFeed.bars = self.with_last_close(steady, float(steady["close"].iloc[-1]) + 10)
+        run_one_cycle()
+        self.assertEqual([o["side"] for o in FakeExecutor.orders], ["BUY"])
+        self.assertEqual(self.entry()["strategy"], "donchian")
+        with database.connect() as db:
+            self.assertIn("strategy=donchian", db.execute("SELECT reason FROM trades WHERE action='BUY'").fetchone()["reason"])
+
+    def test_open_position_keeps_the_exit_rule_of_the_strategy_that_opened_it(self):
+        self.buy()                                                # opened by sma_adx
+        self.assertEqual(self.entry()["strategy"], "sma_adx")
+        self.set_global("donchian")
+        crash = self.with_last_close(make_bars(range_width=8.0), 300.0)   # under the 10-day low, SMA trend intact
+        FakeFeed.bars, FakeFeed.price = crash, 330.0             # in profit, so the loss guard is not what holds it
+        run_one_cycle()
+        self.assertEqual(self.sells(), [], "a donchian exit must not close a position sma_adx opened")
+        FakeFeed.bars = make_bars(range_width=8.0, step=-1.0, start=330.0)   # now sma_adx itself says SELL
+        run_one_cycle()
+        self.assertEqual([o["reason"] for o in self.sells()], ["strategy"])
+        with database.connect() as db:
+            self.assertEqual(db.execute("SELECT reason FROM trades WHERE action='SELL'").fetchone()["reason"], "strategy")
+
+    def test_strategy_exit_is_labelled_with_the_strategy(self):
+        self.set_global("donchian")
+        steady = make_bars(range_width=8.0)
+        FakeFeed.bars = self.with_last_close(steady, float(steady["close"].iloc[-1]) + 10)
+        run_one_cycle()
+        FakeFeed.bars, FakeFeed.price = self.with_last_close(steady, 290.0), 330.0
+        run_one_cycle()
+        self.assertEqual(len(self.sells()), 1)
+        with database.connect() as db:
+            self.assertEqual(db.execute("SELECT reason FROM trades WHERE action='SELL'").fetchone()["reason"], "strategy:donchian")
+            self.assertEqual(db.execute("SELECT exit_reason FROM position_entries").fetchone()["exit_reason"], "strategy:donchian")
+
+    def test_per_symbol_choice_overrides_global_and_requests_enough_history(self):
+        database.set_symbol_strategy_choice(SYMBOL, "rsi2")
+        run_one_cycle()                                          # 120 bars: rsi2 needs 201, so no signal at all
+        self.assertEqual(FakeExecutor.orders, [])
+        self.assertGreater(FakeFeed.requested_days[-1], 300)
+        database.set_symbol_strategy_choice(SYMBOL, None)        # back to the global sma_adx
+        run_one_cycle()
+        self.assertEqual([o["side"] for o in FakeExecutor.orders], ["BUY"])
+        self.assertLessEqual(FakeFeed.requested_days[-1], 100)
+
+    def test_stops_still_fire_when_the_strategy_lacks_history(self):
+        database.set_symbol_strategy_choice(SYMBOL, "rsi2")
+        FakeExecutor.positions[SYMBOL] = {"qty": 29, "signed_qty": 29, "side": "long", "entry_price": 319.0,
+                                          "market_value": 29 * 319.0, "unrealized_pl": 0.0}
+        entry_store.record_entry(SYMBOL, 29, 319.0, 8.0, 2.5, strategy="rsi2")
+        FakeFeed.price = 295.0                                   # under the ATR stop (299), above the 10% floor
+        run_one_cycle()
+        self.assertEqual([o["reason"] for o in self.sells()], ["stop-loss"])
 
 
 class MarketHoursPureTests(unittest.TestCase):

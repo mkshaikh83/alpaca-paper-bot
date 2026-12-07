@@ -61,3 +61,30 @@ allowed to take a loss. Blocking signal exits at a loss WITHOUT the max-loss flo
 very wide ATR stop), which is why the floor is on by default. Stop exits are labelled `stop-loss`, `stop-loss:max-loss` or
 `stop-loss:trailing` in the Trade Journal. The highest price since entry is stored in `position_entries.high_water` (added automatically).
 Change settings in the dashboard or with `database.set_setting`. Run the exit study in the backtest folder before turning on trailing.
+
+## Switchable strategies
+
+Choose how the bot decides when to buy and when to sell, globally or per symbol, from **Settings → Strategy**
+(or a symbol's page in Portfolio). The code is in `app/strategy_library.py`.
+
+| key | strategy | buys when | sells when | suits |
+|---|---|---|---|---|
+| `sma_adx` (default) | SMA crossover + ADX | short SMA > long SMA, ADX ≥ threshold | short SMA < long SMA, ADX ≥ threshold | steady trends |
+| `donchian` | Donchian breakout | close above the previous 20-day high | close below the previous 10-day low | breakouts into new trends |
+| `rsi2` | RSI(2) pullback | RSI(2) < 10 while above the 200-day SMA | close above the 5-day SMA | dips in long-term uptrends |
+| `macd` | MACD momentum | MACD above its signal line and above zero | MACD below its signal line | accelerating trends |
+
+- **What every strategy shares:** the protective stops (ATR, max-loss, trailing), the loss guard on strategy exits, the
+  market-hours gate, pools and sizing. Short selling keeps its own SMA/ADX bearish rule whatever strategy is chosen.
+- **Open positions keep their exit rules.** The strategy that opened a position is stored in `position_entries.strategy`, and it
+  decides that position's strategy exit until it is sold. A switch changes new entries only. Positions opened before this version
+  have no recorded strategy and follow the current one.
+- **History:** the bot requests enough daily bars for the chosen strategy (RSI pullback needs 200+ trading days). Until a
+  strategy has enough history it gives no signal, but stops still run.
+- **Settings:** `strategy` (global), a per-symbol choice in `symbol_strategy_overrides.strategy` (empty = follow global), and the
+  parameters `donchian_entry_days`, `donchian_exit_days`, `rsi_period`, `rsi_entry_below`, `rsi_trend_sma`, `rsi_exit_sma`,
+  `macd_fast`, `macd_slow`, `macd_signal`, all editable on the Settings page. Every switch is written to the configuration audit.
+- **Logs and journal:** each cycle logs `strategy=<key>` and the indicator values behind the signal. Strategy exits are labelled
+  `strategy` (SMA/ADX, unchanged) or `strategy:<key>`. BUY notes carry `strategy=<key>`.
+- **API:** `GET /api/strategies`, `PUT /api/strategies/global {"strategy": key}`, `PUT /api/strategies/symbol/<SYMBOL> {"strategy": key|null}`.
+- **Before switching**, compare them on real history: `py intraday_backtest\strategy_study.py --symbols ...` (see that folder's README).

@@ -13,7 +13,20 @@ SETTINGS={
 'max_position_pct':('Maximum position percentage','float',0.01,1,1,'Fraction of available symbol budget used by one order.'),
 'trading_pool_size':('Global trading pool','float',0,1e9,10000,'Maximum managed value; zero uses account equity.'),
 'short_execution_enabled':('Enable paper short execution','bool',None,None,False,'Master switch; V20.3 is hard-locked to paper trading.'),
-'max_open_short_positions':('Maximum open short positions','int',1,20,2,'Maximum simultaneous paper short positions.')}
+'max_open_short_positions':('Maximum open short positions','int',1,20,2,'Maximum simultaneous paper short positions.'),
+'protect_signal_exit_at_loss':('Strategy exits only at a profit','bool',None,None,True,'On: a strategy SELL is held while the position is at a loss and the protective stops decide.'),
+'min_exit_profit_pct':('Minimum profit for a strategy exit (%)','float',0,100,0,'Gain over entry a strategy SELL needs when the loss guard is on (0 = break-even).'),
+'max_loss_pct':('Maximum loss stop (%)','float',0,90,10,'Sell if the price falls this % below entry, even if the ATR stop is wider. 0 turns it off.'),
+'trailing_atr_mult':('Trailing stop (ATRs)','float',0,20,0,'Sell if the price falls this many entry-ATRs below its high since entry. 0 turns it off.'),
+'donchian_entry_days':('Donchian: entry channel (days)','int',5,250,20,'Donchian strategy: buy on a close above the highest high of this many previous days.'),
+'donchian_exit_days':('Donchian: exit channel (days)','int',2,250,10,'Donchian strategy: sell on a close below the lowest low of this many previous days.'),
+'rsi_period':('RSI pullback: RSI period','int',2,50,2,'RSI pullback strategy: bars in the RSI.'),
+'rsi_entry_below':('RSI pullback: buy below','float',1,50,10,'RSI pullback strategy: buy when RSI is below this value.'),
+'rsi_trend_sma':('RSI pullback: trend SMA (days)','int',20,400,200,'RSI pullback strategy: only buy while the close is above this SMA.'),
+'rsi_exit_sma':('RSI pullback: exit SMA (days)','int',2,50,5,'RSI pullback strategy: sell on a close above this SMA.'),
+'macd_fast':('MACD fast EMA','int',2,100,12,'MACD strategy: fast EMA length.'),
+'macd_slow':('MACD slow EMA','int',3,300,26,'MACD strategy: slow EMA length; must exceed the fast EMA.'),
+'macd_signal':('MACD signal EMA','int',2,100,9,'MACD strategy: signal-line EMA length.')}
 def ensure_schema():
  with connect() as db:db.execute("CREATE TABLE IF NOT EXISTS configuration_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,timestamp TEXT NOT NULL,source TEXT NOT NULL,client_ip TEXT,action TEXT NOT NULL,setting_key TEXT,old_value TEXT,new_value TEXT,result TEXT NOT NULL,message TEXT)")
 def audit(ip,action,key=None,old=None,new=None,result='success',message=''):
@@ -45,6 +58,8 @@ def apply_settings(changes,ip):
   values[k]=value
  short=float(values.get('short_window',old.get('short_window',20)));long=float(values.get('long_window',old.get('long_window',50)))
  if short>=long:raise ValueError('Short SMA must be less than long SMA')
+ fast=float(values.get('macd_fast',old.get('macd_fast',12)));slow=float(values.get('macd_slow',old.get('macd_slow',26)))
+ if fast>=slow:raise ValueError('MACD fast EMA must be less than MACD slow EMA')
  if 'trading_pool_size' in values:enforce_pool_capacity(global_pool=values['trading_pool_size'])
  with connect() as db:
   for k,v in values.items():
@@ -297,3 +312,34 @@ def configure_short(symbol,enabled,pool,loss_pct,minimum_price,ip):
   db.execute('UPDATE symbols SET short_enabled=?,short_pool_limit=?,short_loss_pct=?,minimum_short_price=?,updated_at=? WHERE symbol=?',(int(enabled),pool,loss_pct,minimum_price,now(),symbol))
   db.execute('INSERT INTO configuration_audit(timestamp,source,client_ip,action,setting_key,old_value,new_value,result,message) VALUES(?,?,?,?,?,?,?,?,?)',(now(),'web-admin',ip,'short-configuration',symbol,str(dict(row)),str({'enabled':enabled,'pool':pool,'loss_pct':loss_pct,'minimum_price':minimum_price}),'success',f'cover_trigger_allowance={pool*loss_pct/100:.2f}; execution disabled in V20'))
  return {'symbol':symbol,'short_enabled':enabled,'short_pool_limit':pool,'short_loss_pct':loss_pct,'minimum_short_price':minimum_price,'loss_allowance':pool*loss_pct/100,'execution_mode':'configuration_only'}
+
+
+def strategy_payload():
+ """Strategy catalogue, the global choice, each symbol's choice and which strategy owns its open position."""
+ from strategy_library import catalogue, resolve
+ from database import get_symbol_strategy, ensure_symbol_strategy_schema
+ ensure_symbol_strategy_schema()
+ with connect() as db:
+  syms=[r['symbol'] for r in db.execute('SELECT symbol FROM symbols ORDER BY symbol')]
+  owners={r['symbol']:r['strategy'] for r in db.execute('SELECT symbol,strategy FROM position_entries WHERE closed_at IS NULL')}
+  current={r['key']:r['value'] for r in db.execute('SELECT key,value FROM settings')}
+ out=[]
+ for s in syms:
+  st=get_symbol_strategy(s)
+  out.append({'symbol':s,'choice':st['strategy_choice'],'effective':st['effective']['strategy'],'source':st['strategy_source'],'open_position_strategy':owners.get(s)})
+ return {'strategies':catalogue(),'global':resolve(current.get('strategy')),'symbols':out,
+         'protect_signal_exit_at_loss':str(current.get('protect_signal_exit_at_loss','true')).lower() in {'1','true','yes','on'}}
+
+def apply_global_strategy(key,ip):
+ from database import set_global_strategy
+ with connect() as db:row=db.execute("SELECT value FROM settings WHERE key='strategy'").fetchone()
+ set_global_strategy(key)
+ audit(ip,'strategy-change','strategy',row[0] if row else None,key)
+ return key
+
+def apply_symbol_strategy(symbol,key,ip):
+ from database import get_symbol_strategy, set_symbol_strategy_choice
+ before=get_symbol_strategy(symbol)['strategy_choice']
+ saved=set_symbol_strategy_choice(symbol,key)
+ audit(ip,'symbol-strategy-change',f'strategy:{saved["symbol"]}',before,saved['strategy_choice'] or 'global')
+ return saved
