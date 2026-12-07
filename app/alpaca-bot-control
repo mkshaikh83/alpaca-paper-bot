@@ -1,0 +1,2 @@
+#!/bin/sh
+case "${1:-}" in restart) exec /bin/systemctl restart alpaca-paper-bot.service;; status) exec /bin/systemctl is-active alpaca-paper-bot.service;; *) exit 2;; esac

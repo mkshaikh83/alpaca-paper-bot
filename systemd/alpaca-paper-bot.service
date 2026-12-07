@@ -1,0 +1,23 @@
+[Unit]
+Description=Alpaca SQLite paper-trading bot
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=simple
+User=alpaca
+Group=alpaca
+WorkingDirectory=/opt/alpaca-paper-bot
+Environment=PYTHONUNBUFFERED=1
+Environment=ALPACA_DB_PATH=/opt/alpaca-paper-bot/data/alpaca.db
+ExecStart=/opt/alpaca-paper-bot/venv/bin/python /opt/alpaca-paper-bot/main.py --risk-sizing
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/alpaca-paper-bot/data /opt/alpaca-paper-bot/logs /opt/alpaca-paper-bot/reports
+StandardOutput=append:/opt/alpaca-paper-bot/logs/bot.log
+StandardError=append:/opt/alpaca-paper-bot/logs/bot-error.log
+[Install]
+WantedBy=multi-user.target

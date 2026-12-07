@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.db
+*.db-*
+*.log
+data/
+logs/
+reports/
+results/
+results_exit/

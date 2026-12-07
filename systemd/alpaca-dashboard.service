@@ -1,0 +1,31 @@
+[Unit]
+Description=Alpaca SQLite dynamic dashboard
+Wants=network-online.target
+After=network-online.target alpaca-paper-bot.service
+[Service]
+Type=simple
+User=alpaca
+Group=alpaca
+WorkingDirectory=/opt/alpaca-paper-bot
+Environment=ALPACA_DB_PATH=/opt/alpaca-paper-bot/data/alpaca.db
+Environment=DASHBOARD_BASE_PATH=/alpaca
+ExecStart=/opt/alpaca-paper-bot/venv/bin/waitress-serve --host=127.0.0.1 --port=8765 web_app:app
+Restart=on-failure
+RestartSec=5
+# NoNewPrivileges is intentionally NOT set here, unlike alpaca-paper-bot.service.
+# This process (via admin.py) needs to run `sudo alpaca-bot-control restart`
+# for the dashboard's service-restart control to work. NoNewPrivileges blocks
+# ALL privilege escalation for a process and everything it spawns — including
+# sudo itself — which breaks that path entirely (sudo's own error message is
+# "The 'no new privileges' flag is set, which prevents sudo from running as
+# root"). The other hardening below still applies; only this one flag is
+# removed, and only on this service. The privilege-escalation surface itself
+# stays tightly scoped: the sudoers entry only permits alpaca-bot-control
+# restart/status specifically (see /etc/sudoers.d/alpaca-paper-bot-web),
+# nothing broader.
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/alpaca-paper-bot/data
+[Install]
+WantedBy=multi-user.target
