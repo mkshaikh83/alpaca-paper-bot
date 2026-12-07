@@ -7,7 +7,7 @@ Uses the bot's own code (../app/strategy_library.py for entries and strategy exi
 the loss guard), so what is tested is what the bot would do. Needs only the *_1day.csv files from fetch_data.py.
 Outputs results_strategies/report.md and trades.csv.
 
-Simulation rules (same as exit_study.py): a signal seen at a day's close trades at the NEXT open; a stop gapped
+Simulation rules (same as exit_study.py, plus the bot's fresh-signal-after-a-stop rule unless --allow-immediate-reentry): a signal seen at a day's close trades at the NEXT open; a stop gapped
 through fills at that open, a stop inside the day fills at the stop price; the trailing high-water mark only counts
 finished days; no re-entry on the day of a stop-out; long only; fixed notional per trade; cost per side in bps.
 """
@@ -30,13 +30,14 @@ from exit_policy import ExitSettings, signal_exit_allowed, stop_levels  # noqa: 
 from metrics import summarize                         # noqa: E402
 
 
-def simulate(symbol: str, d: pd.DataFrame, key: str, p: dict, s: ExitSettings) -> list:
+def simulate(symbol: str, d: pd.DataFrame, key: str, p: dict, s: ExitSettings, fresh_signal_after_stop: bool = True) -> list:
     d = sl.add_base_indicators(d, p)
     entry, exit_, ready = (x.to_numpy() for x in sl.conditions(d, key, p))
     o_, h_, l_, c_ = (d[k].to_numpy(float) for k in ("open", "high", "low", "close"))
     atr = d["atr"].to_numpy(float)
     idx = list(d.index)
     out, pos = [], None
+    need_reset = False          # after a stop: wait until the entry signal has been off on a completed day
 
     def close(t, px, why):
         out.append({"symbol": symbol, "strategy": key, "entry_time": pos["t"], "exit_time": idx[t], "entry_px": pos["px"],
@@ -54,11 +55,16 @@ def simulate(symbol: str, d: pd.DataFrame, key: str, p: dict, s: ExitSettings) -
                 close(t, o, "strategy"); pos = None
             elif l <= lv.effective:
                 close(t, lv.effective, why); pos, stopped = None, True
-        if pos is None and not stopped and entry[t - 1] and atr[t - 1] == atr[t - 1] and atr[t - 1] > 0:
+        if stopped and fresh_signal_after_stop:
+            need_reset = True
+        if need_reset and not stopped and not entry[t - 1]:
+            need_reset = False
+        if pos is None and not stopped and not need_reset and entry[t - 1] and atr[t - 1] == atr[t - 1] and atr[t - 1] > 0:
             pos = {"t": idx[t], "px": o, "atr": atr[t - 1], "hw": o}
             lv = stop_levels(pos["px"], pos["atr"], pos["hw"], s)
             if l <= lv.effective:
                 close(t, lv.effective, "stop" if lv.binding == "atr" else f"stop-{lv.binding}"); pos = None
+                need_reset = fresh_signal_after_stop
         if pos is not None:
             pos["hw"] = max(pos["hw"], h)
     if pos is not None:
@@ -66,7 +72,7 @@ def simulate(symbol: str, d: pd.DataFrame, key: str, p: dict, s: ExitSettings) -
     return out
 
 
-def run(symbols, data_dir, strategies, p, s):
+def run(symbols, data_dir, strategies, p, s, fresh_signal_after_stop=True):
     trades, frames = [], {}
     for sym in symbols:
         path = os.path.join(data_dir, f"{sym}_1day.csv")
@@ -74,7 +80,7 @@ def run(symbols, data_dir, strategies, p, s):
             raise FileNotFoundError(f"{sym}: missing {path} - run fetch_data.py first")
         frames[sym] = daily_frame(read_csv_bars(path))
         for key in strategies:
-            trades.extend(simulate(sym, frames[sym], key, p, s))
+            trades.extend(simulate(sym, frames[sym], key, p, s, fresh_signal_after_stop))
     cols = ["symbol", "strategy", "entry_time", "exit_time", "entry_px", "exit_px", "entry_reason", "exit_reason"]
     return pd.DataFrame(trades, columns=cols), frames
 
@@ -84,7 +90,7 @@ def _net(t, cost_bps):
     return t["exit_px"] * (1 - c) / (t["entry_px"] * (1 + c)) - 1
 
 
-def report(trades, frames, symbols, strategies, cost_bps, notional, s):
+def report(trades, frames, symbols, strategies, cost_bps, notional, s, fresh_signal_after_stop=True):
     rows = {}
     for key in strategies:
         t = trades[trades.strategy == key]
@@ -105,7 +111,8 @@ def report(trades, frames, symbols, strategies, cost_bps, notional, s):
          f"Symbols: {', '.join(symbols)}  |  cost per side: {cost_bps:g} bps  |  ${notional:,.0f} per trade  |  "
          f"stops: {s.stop_mult:g} x ATR, max loss {s.max_loss_pct:g}%, trailing "
          f"{f'{s.trailing_atr_mult:g} x ATR' if s.trailing_atr_mult else 'off'}  |  loss guard "
-         f"{'on' if s.protect_signal_exit_at_loss else 'off'}\n",
+         f"{'on' if s.protect_signal_exit_at_loss else 'off'}  |  fresh signal after a stop "
+         f"{'on' if fresh_signal_after_stop else 'off'}\n",
          "Same stops, costs and loss guard for every strategy. Only the entry and strategy-exit rules differ.\n",
          "## Results after costs\n",
          summ[cols].rename(index=names).to_markdown(floatfmt=".2f") + "\n",
@@ -138,6 +145,8 @@ def main(argv=None):
     ap.add_argument("--trailing-atr-mult", type=float, default=0.0)
     ap.add_argument("--min-exit-profit-pct", type=float, default=0.0)
     ap.add_argument("--no-loss-guard", action="store_true", help="strategy exits sell at any price")
+    ap.add_argument("--allow-immediate-reentry", action="store_true",
+                    help="after a stop, buy again as soon as the entry signal is on (the bot before this setting)")
     a = ap.parse_args(argv)
     symbols = [x.strip().upper() for x in a.symbols.split(",") if x.strip()]
     strategies = [x.strip() for x in a.strategies.split(",") if x.strip()]
@@ -146,8 +155,9 @@ def main(argv=None):
         ap.error(f"unknown strategy {', '.join(unknown)}; choose from {', '.join(sl.STRATEGIES)}")
     s = ExitSettings(stop_mult=a.stop_mult, protect_signal_exit_at_loss=not a.no_loss_guard,
                      min_exit_profit_pct=a.min_exit_profit_pct, max_loss_pct=a.max_loss_pct, trailing_atr_mult=a.trailing_atr_mult)
-    trades, frames = run(symbols, a.data_dir, strategies, sl.params_from(), s)
-    _, text = report(trades, frames, symbols, strategies, a.cost_bps, a.notional, s)
+    fresh = not a.allow_immediate_reentry
+    trades, frames = run(symbols, a.data_dir, strategies, sl.params_from(), s, fresh)
+    _, text = report(trades, frames, symbols, strategies, a.cost_bps, a.notional, s, fresh)
     os.makedirs(a.out, exist_ok=True)
     out = trades.copy()
     for col in ("entry_time", "exit_time"):

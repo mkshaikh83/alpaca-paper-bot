@@ -51,6 +51,7 @@ py strategy_study.py --symbols ACN,AAPL,SPY,NVDA,SMCI,CRWD --cost-bps 5
 Runs the bot's four switchable strategies (`sma_adx`, `donchian`, `rsi2`, `macd`) with the same stops, loss guard and costs, using
 the bot's own `../app/strategy_library.py`. Writes `results_strategies\report.md` with results, per-symbol returns, buy and hold,
 and the best strategy per symbol. `--strategies donchian,rsi2` limits the list; the exit options match `run_backtest.py`.
+The bot's fresh-signal-after-a-stop rule is applied by default; `--allow-immediate-reentry` turns it off for comparison.
 Choose by the pattern across many symbols, not by one stock's best number.
 
 ## Reading the report

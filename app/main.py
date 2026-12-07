@@ -9,6 +9,8 @@ import signal
 from decimal import Decimal, ROUND_DOWN
 from datetime import datetime, timezone
 
+import pandas as pd
+
 import config
 import risk
 from data_feed import DataFeed
@@ -16,7 +18,7 @@ from executor import Executor
 from strategy import add_adx, add_moving_averages, generate_signal
 from short_execution import process_symbol as process_short_symbol
 from database import get_setting, get_symbol_strategy
-from entry_store import atr_for_stop, close_entry, open_entry, record_entry, update_high_water
+from entry_store import atr_for_stop, close_entry, last_stop_out, open_entry, record_entry, update_high_water
 import exit_policy
 import market_hours
 import strategy_library
@@ -41,6 +43,23 @@ def highest_close_since(df, entry_row):
         return float(since["close"].max()) if len(since) else None
     except Exception:                                                  # noqa: BLE001 - high-water is best effort
         return None
+
+
+def reentry_blocked(symbol, df, strategy_key, params):
+    """(blocked, explanation): after a stop-out, wait for the entry signal to switch off and back on."""
+    if not get_setting("reentry_requires_fresh_signal", True, bool):
+        return False, ""
+    stop = last_stop_out(symbol)
+    if not stop:
+        return False, ""
+    try:
+        stopped_on = pd.Timestamp(stop["closed_at"]).tz_convert("America/New_York").date()
+    except (TypeError, ValueError):
+        stopped_on = pd.Timestamp(stop["closed_at"]).date()
+    if strategy_library.fresh_signal_since(df, strategy_key, params, stopped_on):
+        return False, ""
+    return True, (f"stopped out on {stopped_on} ({stop['exit_reason']}); waiting for the {strategy_key} BUY signal "
+                  f"to switch off and back on before buying again")
 
 
 class PoolManager:
@@ -349,6 +368,10 @@ def run(symbols: list[str], interval: int, use_risk_sizing: bool, fixed_qty: int
                     continue
 
                 if signal == "BUY" and current_qty == 0:
+                    blocked, why = reentry_blocked(symbol, df, active_key, params)
+                    if blocked:
+                        print(f"[{datetime.now()}] {symbol}: BUY held; {why}.")
+                        continue
                     if executor.has_open_order(symbol):
                         print(f"[{datetime.now()}] {symbol}: BUY skipped; order already pending.")
                         continue

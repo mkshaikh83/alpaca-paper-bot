@@ -55,6 +55,7 @@ Added after SPCX was sold at -13.7% by an ADX/SMA reversal while its ATR stop (2
 | `min_exit_profit_pct` | `0` | gain over entry required before a strategy exit may sell (0 = break-even) |
 | `max_loss_pct` | `10` | hard stop: sell if the price falls this % below entry even when the ATR stop is wider (0 disables) |
 | `trailing_atr_mult` | `0` | trailing stop this many entry-ATRs below the highest price since entry (0 = off) |
+| `reentry_requires_fresh_signal` | `true` | after any stop-loss, only buy that symbol again once its BUY signal has switched off on a completed day and back on |
 
 The stop is the highest of the ATR stop, the max-loss floor and the trailing stop, and it only ever moves up. Stops are the only exits
 allowed to take a loss. Blocking signal exits at a loss WITHOUT the max-loss floor is risky on volatile stocks (the loser would run to a
@@ -119,3 +120,18 @@ any of that fails it puts the previous code back automatically. It keeps the 10 
 - A rollback restores code, not the database: schema changes are additive, so older code still runs on the newer database.
   To restore data as well, stop both services and copy a `alpaca-YYYYMMDD-HHMMSS.db` backup over `data/alpaca.db`.
 - Do not re-run `install.sh` to update: it asks for the keys again and resets the initial symbol's pool.
+
+## Fresh signal after a stop
+
+A trend signal stays "on" for weeks, so after a stop-loss the bot used to buy the same symbol back the next morning and
+could be stopped out again and again (SMCI did this four times in two weeks in February 2025 in the backtest). With
+`reentry_requires_fresh_signal` on (the default), a symbol whose last position ended in any stop-loss is only bought again
+once its entry signal has been off on at least one completed daily bar since the stop, and is on again. The log shows
+`BUY held; stopped out on <date> ...` while it waits. It uses the strategy that would make the new purchase, is worked out
+from the database and the bars each cycle (so restarts don't reset it), and is switched on or off on the Settings page
+(Strategy panel).
+
+Backtest on ACN, AAPL, SPY, NVDA, SMCI and CRWD over two years (daily bars, 5 bps per side, same stops and loss guard):
+SMA + ADX went from 33 trades, 30% winners, about $0 and a -$19,115 worst drawdown to 19 trades, 47% winners, +$12,254 and
+-$6,868, better or equal on every symbol. It also helped RSI(2) and made Donchian no different, but reduced MACD's result.
+Still only 19 trades for SMA + ADX: a strong lead, not proof. `strategy_study.py --allow-immediate-reentry` shows the old behaviour.

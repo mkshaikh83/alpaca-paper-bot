@@ -14,6 +14,7 @@ SETTINGS={
 'trading_pool_size':('Global trading pool','float',0,1e9,10000,'Maximum managed value; zero uses account equity.'),
 'short_execution_enabled':('Enable paper short execution','bool',None,None,False,'Master switch; V20.3 is hard-locked to paper trading.'),
 'max_open_short_positions':('Maximum open short positions','int',1,20,2,'Maximum simultaneous paper short positions.'),
+'reentry_requires_fresh_signal':('Fresh signal after a stop','bool',None,None,True,'On: after a stop-loss, the symbol is only bought again once its BUY signal has switched off and back on.'),
 'protect_signal_exit_at_loss':('Strategy exits only at a profit','bool',None,None,True,'On: a strategy SELL is held while the position is at a loss and the protective stops decide.'),
 'min_exit_profit_pct':('Minimum profit for a strategy exit (%)','float',0,100,0,'Gain over entry a strategy SELL needs when the loss guard is on (0 = break-even).'),
 'max_loss_pct':('Maximum loss stop (%)','float',0,90,10,'Sell if the price falls this % below entry, even if the ATR stop is wider. 0 turns it off.'),
@@ -328,6 +329,7 @@ def strategy_payload():
   st=get_symbol_strategy(s)
   out.append({'symbol':s,'choice':st['strategy_choice'],'effective':st['effective']['strategy'],'source':st['strategy_source'],'open_position_strategy':owners.get(s)})
  return {'strategies':catalogue(),'global':resolve(current.get('strategy')),'symbols':out,
+         'reentry_requires_fresh_signal':str(current.get('reentry_requires_fresh_signal','true')).lower() in {'1','true','yes','on'},
          'protect_signal_exit_at_loss':str(current.get('protect_signal_exit_at_loss','true')).lower() in {'1','true','yes','on'}}
 
 def apply_global_strategy(key,ip):

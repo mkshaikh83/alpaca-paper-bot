@@ -51,6 +51,19 @@ class SimulateTests(unittest.TestCase):
         self.assertTrue(t[0]["exit_reason"].endswith("-gap"))
         self.assertEqual(t[0]["exit_px"], 80.0)
 
+    def test_no_immediate_reentry_after_a_stop_unless_allowed(self):
+        # sma_adx stays 'BUY' through the dip, so without the rule it buys back the very next morning
+        c = list(100 + np.arange(80) * 1.0)
+        opens = list(c)
+        opens[70] = 100.0                                         # a deep gap down through every stop on day 70
+        d = daily(c, spread=4.0, opens=opens)
+        fresh = strategy_study.simulate("X", d, "sma_adx", P, GUARD)
+        loose = strategy_study.simulate("X", d, "sma_adx", P, GUARD, fresh_signal_after_stop=False)
+        self.assertTrue(any(t["exit_reason"].startswith("stop") for t in loose))
+        self.assertGreater(len(loose), len(fresh), "without the rule it re-enters after the stop")
+        stop_day = next(t["exit_time"] for t in fresh if t["exit_reason"].startswith("stop"))
+        self.assertFalse(any(t["entry_time"] > stop_day for t in fresh), "the trend never switched off, so no re-entry")
+
     def test_signal_comes_from_the_previous_close_only(self):
         c = [100.0] * 30 + [103.0]                                # breakout on the LAST bar: nothing to trade yet
         self.assertEqual(strategy_study.simulate("X", daily(c), "donchian", P, GUARD), [])
