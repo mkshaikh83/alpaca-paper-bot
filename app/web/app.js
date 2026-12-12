@@ -187,6 +187,9 @@ async function strategySettingsPanel(){
  let d;try{d=await get('/alpaca/api/strategies')}catch(err){$('#app').insertAdjacentHTML('beforeend',`<section class="panel error">Strategies failed to load: ${strategyEsc(err.message)}</section>`);return}
  const name=k=>(d.strategies.find(s=>s.key===k)||{}).name||k||'-';
  const rowsHtml=d.symbols.map(x=>`<tr><td><b>${strategyEsc(x.symbol)}</b></td><td><select data-strategy-symbol="${strategyEsc(x.symbol)}">${strategyOptions(d.strategies,x.choice,true,d.global)}</select></td><td>${strategyEsc(name(x.effective))}</td><td>${x.open_position_strategy?strategyEsc(name(x.open_position_strategy)):'<span class="muted">no open position</span>'}</td></tr>`).join('');
+ // settings() can run more than once per visit (wrapped renderers, refreshes); keep exactly one panel
+ if(!/\/settings\/?$/.test(location.pathname))return;
+ $('#app').querySelectorAll('.strategy-switch').forEach(e=>e.remove());
  $('#app').insertAdjacentHTML('beforeend',`<section class="panel section strategy-switch"><div class="title"><div><h2>Strategy</h2><p>Choose how the bot decides when to buy and when to sell. Stops (ATR, maximum loss, trailing), the market-hours gate and position sizing apply to every strategy. An open position keeps the exit rules of the strategy that opened it until it is sold.</p></div></div>
  <label><b class="setting-name">Global strategy</b><small class="setting-help">Used by every symbol that has no choice of its own.</small><select id="global-strategy">${strategyOptions(d.strategies,d.global,false)}</select></label>
  <label class="strategy-guard"><input type="checkbox" id="strategy-loss-guard" ${d.protect_signal_exit_at_loss?'checked':''}> <b>Strategy exits only at a profit</b> <small class="setting-help">When on, a strategy SELL is held while the position is below its entry price (plus the minimum profit setting); the stops still protect it.</small></label>
