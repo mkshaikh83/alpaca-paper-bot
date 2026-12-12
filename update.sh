@@ -170,7 +170,7 @@ if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --short HEAD >/dev
     version=" to $(git -C "$ROOT" rev-parse --abbrev-ref HEAD)@$(git -C "$ROOT" rev-parse --short HEAD)"
 fi
 say ""
-say "Update to V$VERSION complete${version}. Both services are running."
+say "Kestrel update to V$VERSION complete${version}. Both services are running."
 say "Open the dashboard at:"
 show_dashboard_urls
 say "Backups: $CODE_BACKUP (code), $DB_BACKUP (database)"

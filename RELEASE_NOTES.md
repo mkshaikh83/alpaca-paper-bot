@@ -1,3 +1,13 @@
+# V23.1: Kestrel
+
+- New name and look: Kestrel, with a new logo, colours and fonts on every page
+- A PAPER badge on every page (it will turn into a red LIVE badge once live trading exists)
+- Five menu sections (Overview, Positions, Activity, Research, Settings); the older pages sit in a second row under their section
+- New Overview page: equity chart with 1W/1M/3M/All, open P&L, pool in use, each open position with its strategy, stop level and distance, a plain-English feed of what the bot did, and closed-trade stats
+- Market open/closed and bot status in the header; the page still loads when Alpaca is unreachable
+- Fix: the Strategy panel on Settings appeared four times
+- New endpoint: GET /api/overview
+
 # V23.0
 
 - Four switchable strategies (SMA+ADX, Donchian 20/10, RSI(2) pullback, MACD), chosen globally or per symbol in Settings

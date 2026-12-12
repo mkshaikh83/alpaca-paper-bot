@@ -115,7 +115,7 @@ systemctl reload nginx
 sleep 5
 DASH_USER="$DASH_USER" DASH_PASS="$DASH_PASS" "$ROOT/validate_install.sh"
 unset DASH_PASS API_KEY SECRET_KEY
-echo "V$VERSION clean installation completed successfully."
+echo "Kestrel V$VERSION clean installation completed successfully."
 echo 'Open the dashboard at:'
 show_dashboard_urls
 echo "Log in with the dashboard username you set. To change the password later, run: sudo -u alpaca ALPACA_DB_PATH=$DB $APP/venv/bin/python $APP/set_dashboard_password.py"
