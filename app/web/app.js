@@ -333,7 +333,7 @@ async function overview(){
 }
 dashboard=overview;
 const kRouteBase=route;
-route=async function(){kChrome();await kRouteBase();kChrome()};
+route=async function(){kChrome();const a=$('#app');if(a&&!(kPath()===''&&a.querySelector('.k-overview')))a.innerHTML='<div class="panel">Loading…</div>';await kRouteBase();kChrome()};
 onpopstate=route;
 kChrome();kStatus();
 setInterval(kStatus,60000);

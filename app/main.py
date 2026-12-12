@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import net_timeouts  # noqa: F401  (time limit on every Alpaca call)
 import argparse
 import math
 import time

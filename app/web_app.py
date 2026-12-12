@@ -1,5 +1,6 @@
 """V16 consolidated Flask API and single-page web application."""
 import hmac
+import net_timeouts  # noqa: F401  (time limit on every Alpaca call)
 import os
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
