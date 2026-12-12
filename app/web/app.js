@@ -187,6 +187,9 @@ async function strategySettingsPanel(){
  let d;try{d=await get('/alpaca/api/strategies')}catch(err){$('#app').insertAdjacentHTML('beforeend',`<section class="panel error">Strategies failed to load: ${strategyEsc(err.message)}</section>`);return}
  const name=k=>(d.strategies.find(s=>s.key===k)||{}).name||k||'-';
  const rowsHtml=d.symbols.map(x=>`<tr><td><b>${strategyEsc(x.symbol)}</b></td><td><select data-strategy-symbol="${strategyEsc(x.symbol)}">${strategyOptions(d.strategies,x.choice,true,d.global)}</select></td><td>${strategyEsc(name(x.effective))}</td><td>${x.open_position_strategy?strategyEsc(name(x.open_position_strategy)):'<span class="muted">no open position</span>'}</td></tr>`).join('');
+ // settings() can run more than once per visit (wrapped renderers, refreshes); keep exactly one panel
+ if(!/\/settings\/?$/.test(location.pathname))return;
+ $('#app').querySelectorAll('.strategy-switch').forEach(e=>e.remove());
  $('#app').insertAdjacentHTML('beforeend',`<section class="panel section strategy-switch"><div class="title"><div><h2>Strategy</h2><p>Choose how the bot decides when to buy and when to sell. Stops (ATR, maximum loss, trailing), the market-hours gate and position sizing apply to every strategy. An open position keeps the exit rules of the strategy that opened it until it is sold.</p></div></div>
  <label><b class="setting-name">Global strategy</b><small class="setting-help">Used by every symbol that has no choice of its own.</small><select id="global-strategy">${strategyOptions(d.strategies,d.global,false)}</select></label>
  <label class="strategy-guard"><input type="checkbox" id="strategy-loss-guard" ${d.protect_signal_exit_at_loss?'checked':''}> <b>Strategy exits only at a profit</b> <small class="setting-help">When on, a strategy SELL is held while the position is below its entry price (plus the minimum profit setting); the stops still protect it.</small></label>
@@ -209,3 +212,127 @@ symbolPage=async function(symbol){await symbolPageStrategyBase(symbol);let d;try
  $('#symbol-strategy-select').onchange=async e=>{const v=e.target.value||null,o=$('#symbol-strategy-result');try{await post(`/alpaca/api/strategies/symbol/${encodeURIComponent(x.symbol)}`,{strategy:v},'PUT');o.className='pos';o.textContent=v?`Now uses ${name(v)} for new entries.`:'Now follows the global strategy.'}catch(err){o.className='error';o.textContent=err.message}};
 };
 if(['/alpaca/settings'].includes(location.pathname.replace(/\/$/,''))||location.pathname.startsWith('/alpaca/portfolio/'))route();
+
+/* ===================== Kestrel: brand, navigation and Overview (v23.1) =====================
+   Appended last so it wins over every earlier layer. Earlier layers call route() while this
+   file is still loading; those calls wait for /api/dashboard first, so by the time they draw,
+   dashboard() below already points at the new Overview. */
+const K={token:0,period:'1M',ov:null,ovAt:0,ovPending:null};
+const kEsc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const kPath=()=>location.pathname.replace(/^\/alpaca\/?/,'').replace(/\/$/,'');
+const K_SECTIONS=[
+ {key:'overview',pages:[['','Overview']]},
+ {key:'positions',pages:[['portfolio','Positions']],prefix:'portfolio/'},
+ {key:'activity',pages:[['orders','Orders'],['trade-journal','Trade journal']]},
+ {key:'research',pages:[['analytics','Analytics'],['investigation','Investigation']],also:['backtest','short-shadow']},
+ {key:'settings',pages:[['settings','Settings'],['system','System'],['advanced','Advanced']]}];
+function kSection(p){return K_SECTIONS.find(s=>s.pages.some(x=>x[0]===p)||(s.prefix&&p.startsWith(s.prefix))||(s.also||[]).includes(p))||K_SECTIONS[0]}
+function kChrome(){
+ const p=kPath(),sec=kSection(p);
+ document.querySelectorAll('#nav a[data-section]').forEach(a=>a.classList.toggle('active',a.dataset.section===sec.key));
+ const sub=$('#subnav');if(!sub)return;
+ sub.innerHTML=sec.pages.length>1?`<div class="k-subnav-inner">${sec.pages.map(([path,label])=>`<a href="/alpaca/${path}" class="${path===p?'active':''}">${label}</a>`).join('')}</div>`:'';
+ $('#nav')?.classList.remove('open');
+}
+function kGetOverview(force){
+ if(!force&&K.ov&&Date.now()-K.ovAt<20000)return Promise.resolve(K.ov);
+ if(K.ovPending)return K.ovPending;
+ K.ovPending=get('/alpaca/api/overview').then(o=>{K.ov=o;K.ovAt=Date.now();return o}).finally(()=>{K.ovPending=null});
+ return K.ovPending;
+}
+const kWhen=iso=>{if(!iso)return'';const d=new Date(iso),now=new Date(),days=Math.round((new Date(d.toDateString())-new Date(now.toDateString()))/864e5),t=d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});return days===0?`today ${t}`:days===1?`tomorrow ${t}`:`${d.toLocaleDateString('en-GB',{weekday:'short'})} ${t}`};
+const kAgo=s=>s==null?'':s<90?`${s} s ago`:s<5400?`${Math.round(s/60)} min ago`:s<172800?`${Math.round(s/3600)} h ago`:`${Math.round(s/86400)} days ago`;
+async function kStatus(){
+ let o;try{o=await kGetOverview(true)}catch(e){$('#k-status').innerHTML=`<span class="k-pill"><i class="dot bad"></i>Status unavailable</span>`;return}
+ const badge=$('#mode-badge');if(badge){badge.textContent=o.mode==='live'?'LIVE':'PAPER';badge.className='mode-badge '+o.mode}
+ const m=o.market,b=o.bot;
+ const market=!m.known?`<span class="k-pill" title="${kEsc(m.error)}"><i class="dot muted"></i>Market status unavailable</span>`:m.is_open?`<span class="k-pill"><i class="dot good"></i>Market open · closes ${kWhen(m.next_close)}</span>`:`<span class="k-pill"><i class="dot warn"></i>Market closed · opens ${kWhen(m.next_open)}</span>`;
+ let next='';if(b.running&&b.last_started){const due=new Date(b.last_started).getTime()+b.interval_seconds*1000,mins=Math.max(0,Math.round((due-Date.now())/60000));next=mins<1?' · checking now':` · next check in ${mins} min`}
+ const bot=b.running?`<span class="k-pill"><i class="dot good"></i>Bot running${next}</span>`:`<span class="k-pill bad"><i class="dot bad"></i>Bot not reporting${b.seconds_since_last!=null?' · last check '+kAgo(b.seconds_since_last):''}</span>`;
+ $('#k-status').innerHTML=market+bot;
+}
+function kChart(points){
+ if(points.length<2)return`<div class="k-chart-empty">The chart fills in as the bot records your balance.</div>`;
+ const v=points.map(x=>+x.equity),lo=Math.min(...v),hi=Math.max(...v),span=(hi-lo)||1,W=1000,H=220;
+ const xy=v.map((y,i)=>`${(i*W/(v.length-1)).toFixed(1)} ${(H-((y-lo)/span*H*.88+H*.06)).toFixed(1)}`);
+ const line='M'+xy.join(' L'),up=v[v.length-1]>=v[0],c=up?'#F2B84B':'#F0716B';
+ const ticks=[0,Math.floor(points.length/2),points.length-1].map(i=>new Date(points[i].timestamp).toLocaleDateString('en-GB',{day:'numeric',month:'short'}));
+ return`<div class="k-chart"><div class="k-chart-y num"><span>${compactMoney(hi)}</span><span>${compactMoney(lo)}</span></div>
+ <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Account equity, ${up?'up':'down'} over this period"><defs><linearGradient id="kfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".22"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs>
+ <path d="M0 55H${W}M0 110H${W}M0 165H${W}" stroke="#1E242D" vector-effect="non-scaling-stroke"/><path d="${line} L${W} ${H} L0 ${H}Z" fill="url(#kfill)"/><path d="${line}" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
+ <div class="k-chart-x num"><span>${ticks[0]}</span><span>${ticks[1]}</span><span>${ticks[2]}</span></div></div>`;
+}
+function kSpark(vals,up){if(!vals||vals.length<2)return'';const lo=Math.min(...vals),hi=Math.max(...vals),s=(hi-lo)||1;return`<svg class="k-spark" viewBox="0 0 120 36" aria-hidden="true"><path d="M${vals.map((v,i)=>`${(i*120/(vals.length-1)).toFixed(1)} ${(33-(v-lo)/s*30).toFixed(1)}`).join(' L')}" fill="none" stroke="${up?'#3FB68B':'#F0716B'}" stroke-width="1.8" stroke-linejoin="round"/></svg>`}
+function kReason(reason,side,names){
+ const r=String(reason||'').toLowerCase();
+ if(r.startsWith('stop-loss'))return r.includes('max-loss')?'Maximum-loss stop':r.includes('trailing')?'Trailing stop':'Stop-loss (ATR)';
+ if(r.startsWith('strategy')){const key=r.includes(':')?r.split(':')[1]:'sma_adx';return`${side==='buy'?'Strategy entry':'Strategy exit'} · ${kEsc(names[key]||key)}`}
+ if(r.startsWith('manual'))return'Placed by hand';
+ return kEsc(reason||'');
+}
+function kFeed(d,o){
+ const names=o.strategy_names||{},realised=Object.fromEntries((d.realised||[]).map(r=>[r.sell_order_id,r]));
+ const items=(d.orders||[]).slice().sort((a,b)=>String(b.timestamp).localeCompare(String(a.timestamp))).slice(0,8).map(x=>{
+  const side=String(x.side||'').toLowerCase(),filled=+x.filled_qty>0,st=String(x.status||'').toLowerCase(),sym=kEsc(x.symbol),qty=num(filled?x.filled_qty:x.qty);
+  let what,dot,detail=kReason(x.reason,side,names);
+  if(filled){what=`<b>${side==='buy'?'Bought':'Sold'}</b> ${qty} ${sym} at ${money(x.filled_avg_price)}`;dot=side==='buy'?'buy':String(x.reason||'').startsWith('stop')?'stop':'sell';
+   const r=realised[x.alpaca_order_id];if(r)detail+=`${detail?' · ':''}<span class="${pc(r.realised_pnl)}">${+r.realised_pnl>=0?'+':'−'}${money(Math.abs(r.realised_pnl))} (${(+r.return_pct).toFixed(1)}%)</span>`}
+  else if(['canceled','cancelled','expired','rejected'].includes(st)){what=`<b>${side==='buy'?'Buy':'Sell'} order ${st==='canceled'?'cancelled':st}</b> · ${qty} ${sym}`;dot='muted'}
+  else{what=`<b>${side==='buy'?'Buy':'Sell'} order placed</b> · ${qty} ${sym}, waiting to fill`;dot='warn'}
+  return`<li><i class="dot ${dot}"></i><div><span>${what}</span><small>${detail}</small></div><time>${new Date(x.timestamp).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</time></li>`});
+ return items.length?`<ul class="k-feed">${items.join('')}</ul>`:`<p class="k-empty">Nothing yet. Orders the bot places will appear here.</p>`;
+}
+function kPositionCard(x,o){
+ const p=x.position||{},side=p.side,qty=Math.abs(+p.qty||0),price=+p.current_price||0,entry=+p.entry_price||0,pnl=+x.open_pnl||0,up=pnl>=0,info=(o.positions||{})[x.symbol]||{},stop=info.stop||{};
+ const kind={atr:'ATR stop','max-loss':'maximum-loss stop',trailing:'trailing stop'}[stop.binding]||'stop';
+ const stopLine=side==='short'?'Short position · managed on the Positions page':stop.level?`Stop at <b class="num">${money(stop.level)}</b> (${kind}) · ${stop.distance_pct!=null?stop.distance_pct.toFixed(1)+'% below the price':''}`:'No stop recorded for this position';
+ return`<article class="k-pos"><div class="k-pos-top"><a href="/alpaca/portfolio/${encodeURIComponent(x.symbol)}">${kEsc(x.symbol)}</a>${side==='short'?'<span class="position-badge short">SHORT</span>':''}${kSpark(info.spark,up)}</div>
+ <div class="k-pos-mid"><span class="num k-price">${money(price)}</span><span class="num ${up?'pos':'neg'}">${up?'+':'−'}${money(Math.abs(pnl))} (${up?'+':'−'}${Math.abs(+x.open_pnl_pct||0).toFixed(1)}%)</span></div>
+ <div class="k-pos-meta"><span class="num">${num(qty)} shares @ ${money(entry)}</span>${stop.strategy_name?`<span class="k-chip">${kEsc(stop.strategy_name)}</span>`:''}</div>
+ <small class="k-stop">${stopLine}</small></article>`;
+}
+const kSignal=s=>({BUY:'buy signal',SELL:'sell signal',HOLD:'waiting for a buy signal'})[String(s||'').toUpperCase()]||'no signal yet';
+async function overview(){
+ const t=++K.token,app=$('#app');
+ if(!app.querySelector('.k-overview'))app.innerHTML='<div class="panel">Loading overview…</div>';
+ let o;try{o=await kGetOverview()}catch(e){o={positions:{},strategy:{name:'-'},strategy_names:{},bot:{},mode:'paper'}}
+ if(t!==K.token||kPath()!=='')return;
+ const d=data,ov=d.overview,an=d.analytics||{},hist=d.equity_history||[];
+ const cut={'1W':7,'1M':31,'3M':93}[K.period],since=cut?Date.now()-cut*864e5:0,pts=hist.filter(x=>new Date(x.timestamp).getTime()>=since);
+ const first=pts.length?+pts[0].equity:+ov.equity,change=+ov.equity-first,changePct=first?change/first*100:0;
+ const syms=d.symbols||[],open=syms.filter(x=>Math.abs(+(x.position||{}).qty||0)>0),watching=syms.filter(x=>x.enabled&&!open.includes(x));
+ const ups=open.filter(x=>+x.open_pnl>=0).length,periodName={'1W':'this week','1M':'this month','3M':'last 3 months','All':'since records began'}[K.period];
+ const lossNote=+an.losses>0&&Math.abs(+an.average_loss)>1.5*Math.abs(+an.average_win||0)?`<p class="k-note">Average loss is ${(Math.abs(+an.average_loss)/Math.max(Math.abs(+an.average_win)||1,1e-9)).toFixed(1)}× the average win. Worth checking the stop settings before adding more symbols.</p>`:'';
+ const b=o.bot||{},pool=Math.min(+ov.pool_usage_pct||0,100);
+ app.innerHTML=`<div class="k-overview">
+ <section class="k-row">
+  <div class="k-card k-hero"><div class="k-hero-head"><div><small>Account equity · ${o.mode==='live'?'live':'paper'}</small><span class="num k-big">${money(ov.equity)}</span><span class="num ${pc(change)}">${change>=0?'+':'−'}${money(Math.abs(change))} (${change>=0?'+':''}${changePct.toFixed(2)}%) <em>${periodName}</em></span></div>
+  <div class="k-periods" role="group" aria-label="Chart period">${['1W','1M','3M','All'].map(p=>`<button type="button" data-period="${p}" class="${p===K.period?'active':''}">${p}</button>`).join('')}</div></div>${kChart(pts)}</div>
+  <div class="k-side">
+   <div class="k-card"><small>Open profit and loss</small><span class="num k-mid ${pc(ov.open_pnl)}">${+ov.open_pnl>=0?'+':'−'}${money(Math.abs(ov.open_pnl))}</span><small>${open.length} open position${open.length===1?'':'s'}${open.length?` · ${ups} up, ${open.length-ups} down`:''}</small></div>
+   <div class="k-card"><div class="k-split"><small>Trading pool in use</small><span class="num">${pool.toFixed(0)}%</span></div><div class="k-bar"><i style="width:${pool}%"></i></div><div class="k-split num"><small>${money(ov.managed)} in trades</small><small>${money(ov.available)} free</small></div></div>
+   <div class="k-card k-grid2"><div><small>Cash</small><span class="num">${money(ov.cash)}</span></div><div><small>Buying power</small><span class="num">${money(ov.buying_power)}</span></div><div><small>Strategy</small><span>${kEsc(o.strategy?.name||'-')}</span></div><div><small>Win rate</small><span class="num">${an.closed_lots?(+an.win_rate).toFixed(0)+'%':'-'}</span></div></div>
+  </div>
+ </section>
+ <section class="k-section"><div class="k-head"><h2>Open positions</h2><a href="/alpaca/portfolio">All positions →</a></div>
+  ${open.length?`<div class="k-positions">${open.map(x=>kPositionCard(x,o)).join('')}</div>`:'<p class="k-empty">No open positions. The bot buys when a symbol gives a buy signal.</p>'}
+  ${watching.length?`<p class="k-watching"><span>Watching:</span>${watching.map(x=>`<span><a href="/alpaca/portfolio/${encodeURIComponent(x.symbol)}">${kEsc(x.symbol)}</a> ${kSignal((x.indicator||{}).signal)}</span>`).join('<span>·</span>')}</p>`:''}
+ </section>
+ <section class="k-row">
+  <div class="k-card k-wide"><div class="k-head"><h2>What the bot did</h2><a href="/alpaca/orders">Full activity →</a></div>${kFeed(d,o)}</div>
+  <div class="k-card k-side-card"><h2>Closed trades</h2><div class="k-grid2">
+   <div><small>Realised P&amp;L</small><span class="num ${pc(an.realised_pnl)}">${+an.realised_pnl>=0?'+':'−'}${money(Math.abs(+an.realised_pnl||0))}</span></div><div><small>Trades</small><span class="num">${an.closed_lots||0}</span></div>
+   <div><small>Average win</small><span class="num pos">${money(an.average_win||0)}</span></div><div><small>Average loss</small><span class="num neg">${an.average_loss?'−'+money(Math.abs(an.average_loss)):money(0)}</span></div></div>${lossNote}</div>
+ </section>
+ <footer class="k-foot num"><span>kestrel v23.1 · ${o.mode==='live'?'live':'paper'} account</span><span>${b.seconds_since_last!=null?`Last check ${kAgo(b.seconds_since_last)} · `:''}${b.cycles_today||0} checks today, ${b.failed_today||0} failed</span></footer>
+ </div>`;
+ app.querySelectorAll('[data-period]').forEach(btn=>btn.onclick=()=>{K.period=btn.dataset.period;overview()});
+ if(syms.some(x=>(x.position||{}).side==='short')&&typeof shortEmergencyPanel==='function')shortEmergencyPanel();
+}
+dashboard=overview;
+const kRouteBase=route;
+route=async function(){await kRouteBase();kChrome()};
+onpopstate=route;
+kChrome();kStatus();
+setInterval(kStatus,60000);
+setInterval(async()=>{if(kPath()===''&&!document.hidden){try{data=await get('/alpaca/api/dashboard')}catch(e){return}overview()}},60000);

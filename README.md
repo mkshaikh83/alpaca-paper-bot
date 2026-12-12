@@ -1,4 +1,6 @@
-# Alpaca Paper Bot V23.0
+# Kestrel V23.1
+
+A trading bot for Alpaca (paper trading today). The code, services and install folder keep the name `alpaca-paper-bot`, so existing installs update in place.
 
 Run `sudo ./install.sh` on a clean Debian, Ubuntu, or Raspberry Pi OS host. Read `docs/INSTALLATION_GUIDE.md` first.
 

@@ -1,0 +1,103 @@
+"""
+Data for the Kestrel Overview page (GET /api/overview).
+
+Everything here is read-only: the database, plus one cached call to Alpaca's
+market clock. If Alpaca can't be reached (an outage, maintenance, no network)
+the page still loads and says the market state is unknown.
+"""
+import time
+from datetime import datetime, timezone
+
+import config
+import exit_policy
+from database import connect, get_setting, get_symbol_strategy
+from strategy_library import catalogue
+
+_CLOCK_CACHE = {"at": 0.0, "value": None}
+_CLOCK_TTL = 60  # seconds
+
+
+def _market_clock():
+    now = time.time()
+    if _CLOCK_CACHE["value"] is not None and now - _CLOCK_CACHE["at"] < _CLOCK_TTL:
+        return _CLOCK_CACHE["value"]
+    try:
+        from alpaca.trading.client import TradingClient
+        clock = TradingClient(config.ALPACA_API_KEY, config.ALPACA_SECRET_KEY,
+                              paper=config.PAPER_TRADING).get_clock()
+        value = {"known": True, "is_open": bool(clock.is_open),
+                 "next_open": clock.next_open.isoformat() if clock.next_open else None,
+                 "next_close": clock.next_close.isoformat() if clock.next_close else None}
+    except Exception as exc:  # outage, maintenance, no keys: report it, don't break the page
+        value = {"known": False, "error": str(exc)[:200]}
+    _CLOCK_CACHE.update(at=now, value=value)
+    return value
+
+
+def _bot_status(db):
+    interval = int(get_setting("bot_interval", 900, int) or 900)
+    row = db.execute("SELECT started_at, completed_at, status FROM bot_cycles ORDER BY id DESC LIMIT 1").fetchone()
+    today = datetime.now(timezone.utc).date().isoformat()
+    counts = db.execute("SELECT COUNT(*), SUM(CASE WHEN status NOT IN ('ok','completed','success') THEN 1 ELSE 0 END) "
+                        "FROM bot_cycles WHERE substr(started_at,1,10)=?", (today,)).fetchone()
+    status = {"interval_seconds": interval, "last_started": None, "last_completed": None,
+              "last_status": None, "running": False, "cycles_today": int(counts[0] or 0),
+              "failed_today": int(counts[1] or 0)}
+    if row:
+        status.update(last_started=row["started_at"], last_completed=row["completed_at"], last_status=row["status"])
+        try:
+            last = datetime.fromisoformat(str(row["completed_at"] or row["started_at"]))
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=timezone.utc)
+            age = (datetime.now(timezone.utc) - last).total_seconds()
+            status["running"] = age < interval * 2 + 120
+            status["seconds_since_last"] = int(age)
+        except (TypeError, ValueError):
+            pass
+    return status
+
+
+def _stop_for(db, symbol, qty, price):
+    """The protective stop for an open long, worked out the same way the bot does."""
+    if qty <= 0:
+        return None
+    entry = db.execute("SELECT * FROM position_entries WHERE symbol=? AND closed_at IS NULL "
+                       "ORDER BY id DESC LIMIT 1", (symbol,)).fetchone()
+    if not entry or not entry["price"] or not entry["atr"]:
+        return {"strategy": entry["strategy"] if entry else None}
+    effective = get_symbol_strategy(symbol)
+    s = exit_policy.load_settings(get_setting, float(effective.get("atr_stop_multiplier") or 2.5))
+    high = max(float(entry["high_water"] or 0), float(entry["price"]))
+    levels = exit_policy.stop_levels(float(entry["price"]), float(entry["atr"]), high, s)
+    return {"strategy": entry["strategy"] or "sma_adx", "level": round(levels.effective, 2),
+            "binding": levels.binding, "entry": float(entry["price"]),
+            "distance_pct": round((price - levels.effective) / price * 100, 2) if price else None}
+
+
+def payload():
+    names = {s["key"]: s["name"].replace(" (current)", "") for s in catalogue()}
+    with connect() as db:
+        bot = _bot_status(db)
+        global_strategy = get_setting("strategy", "sma_adx", str) or "sma_adx"
+        positions = {}
+        for r in db.execute("SELECT p.* FROM position_snapshots p JOIN (SELECT symbol, MAX(id) id FROM position_snapshots "
+                            "GROUP BY symbol) last ON p.id=last.id").fetchall():
+            qty = float(r["signed_qty"] if r["signed_qty"] is not None else r["qty"] or 0)
+            price = float(r["current_price"] or 0)
+            spark = [float(x[0]) for x in db.execute(
+                "SELECT current_price FROM position_snapshots WHERE symbol=? AND current_price IS NOT NULL "
+                "ORDER BY id DESC LIMIT 60", (r["symbol"],)).fetchall()][::-1]
+            positions[r["symbol"]] = {"stop": _stop_for(db, r["symbol"], qty, price), "spark": spark}
+    for p in positions.values():
+        stop = p["stop"]
+        if stop and stop.get("strategy"):
+            stop["strategy_name"] = names.get(stop["strategy"], stop["strategy"])
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "mode": "paper" if config.PAPER_TRADING else "live",
+        "market": _market_clock(),
+        "bot": bot,
+        "strategy": {"key": global_strategy, "name": names.get(global_strategy, global_strategy)},
+        "strategy_names": names,
+        "positions": positions,
+    }
