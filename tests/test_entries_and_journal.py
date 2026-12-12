@@ -171,7 +171,7 @@ if __name__ == "__main__":
 
 
 class JournalThroughTheWebLayerTests(unittest.TestCase):
-    """The dashboard's Trade Journal page reads these endpoints, behind Basic Auth."""
+    """The dashboard's Trade Journal page reads these endpoints, behind the sign-in."""
 
     def setUp(self):
         _wipe()
@@ -181,9 +181,9 @@ class JournalThroughTheWebLayerTests(unittest.TestCase):
         database.set_credential("dashboard_username", "tester")
         database.set_credential("dashboard_password_hash", generate_password_hash("a-long-test-password"))
         import web_app
-        self.client = web_app.app.test_client()
-        token = base64.b64encode(b"tester:a-long-test-password").decode()
-        self.headers = {"Authorization": f"Basic {token}"}
+        from signin_helper import signed_in_client
+        self.client = signed_in_client(web_app.app, "tester")
+        self.headers = {}
 
     def test_journal_and_lifecycle_endpoints_show_the_real_reason(self):
         seed_crwd()
@@ -197,7 +197,8 @@ class JournalThroughTheWebLayerTests(unittest.TestCase):
         self.assertNotIn("Historical realised close", lifecycle.get_data(as_text=True))
 
     def test_journal_still_requires_auth(self):
-        self.assertEqual(self.client.get("/alpaca/api/trade-journal").status_code, 401)
+        import web_app
+        self.assertEqual(web_app.app.test_client().get("/alpaca/api/trade-journal").status_code, 401)
 
 
 class JournalResilienceTests(unittest.TestCase):

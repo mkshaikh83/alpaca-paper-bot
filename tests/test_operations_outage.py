@@ -1,5 +1,4 @@
 """The System page's /api/operations must still answer when Alpaca can't be reached."""
-import base64
 import os
 import sys
 import tempfile
@@ -17,7 +16,6 @@ database.initialize()
 
 import web_app  # noqa: E402
 
-AUTH = {"Authorization": "Basic " + base64.b64encode(b"u:password1").decode()}
 
 
 class OperationsOutageTests(unittest.TestCase):
@@ -27,10 +25,12 @@ class OperationsOutageTests(unittest.TestCase):
         database.set_credential("dashboard_password_hash", generate_password_hash("password1"))
         database.set_credential("alpaca_api_key", "k")
         database.set_credential("alpaca_secret_key", "s")
+        from signin_helper import signed_in_client
+        self.client = signed_in_client(web_app.app, "u")
 
     def test_alpaca_down_still_returns_history_and_a_reason(self):
         with mock.patch("executor.Executor"), mock.patch.object(web_app, "stale_orders", side_effect=ConnectionError("timed out")):
-            r = web_app.app.test_client().get("/alpaca/api/operations", headers=AUTH)
+            r = self.client.get("/alpaca/api/operations")
         self.assertEqual(r.status_code, 200)
         body = r.get_json()
         self.assertEqual(body["stale"], [])
@@ -39,7 +39,7 @@ class OperationsOutageTests(unittest.TestCase):
 
     def test_alpaca_up_has_no_error(self):
         with mock.patch("executor.Executor"), mock.patch.object(web_app, "stale_orders", return_value=[]):
-            r = web_app.app.test_client().get("/alpaca/api/operations", headers=AUTH)
+            r = self.client.get("/alpaca/api/operations")
         self.assertEqual(r.status_code, 200)
         self.assertIsNone(r.get_json()["stale_error"])
 

@@ -1,3 +1,15 @@
+# V23.3: secure sign-in
+
+- New sign-in page with the Kestrel logo, replacing the browser's Basic Auth box
+- Two-step sign-in: password, then a 6-digit authenticator code, every time; 8 one-time recovery codes
+- 2FA is set up from the server's command line (setup_2fa.py), never over the web
+- Sessions last 12 hours; changing the password or 2FA signs every device out; Sign out button in the header
+- 5 wrong attempts lock sign-in for 15 minutes; 20 failures from one address block it; all logged
+- Protection against forged cross-site requests on every change (previously missing)
+- Security headers on every page (CSP, frame, sniffing, referrer; HSTS over HTTPS)
+- Ready for HTTPS behind HAProxy: see docs/INTERNET_ACCESS.md
+- New dependencies: pyotp, qrcode (installed by update.sh)
+
 # V23.2: Alpaca status
 
 - New "Alpaca" pill in the header (normal, maintenance, slow, outage) from Alpaca's public status page; click it to open the page

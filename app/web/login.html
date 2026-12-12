@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Sign in · Kestrel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%20fill%3D%22none%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2228%22%20height%3D%2228%22%20rx%3D%228%22%20fill%3D%22%23F2B84B%22/%3E%3Cpath%20d%3D%22M4.5%2014%20L10%2011%20L16%2014.5%20L22%2011%20L27.5%2014%22%20stroke%3D%22%230E1116%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2211%22%20r%3D%222%22%20fill%3D%22%230E1116%22/%3E%3Cpath%20d%3D%22M16%2014%20L16%2020.5%22%20stroke%3D%22%230E1116%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22/%3E%3Cpath%20d%3D%22M13%2025%20L16%2020%20L19%2025%20Z%22%20fill%3D%22%230E1116%22/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#0E1116;color:#E6E8EB;font:15px/1.5 Inter,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+body:before{content:"";position:fixed;inset:0;background:radial-gradient(60rem 30rem at 50% -10%,rgba(242,184,75,.10),transparent 70%);pointer-events:none}
+main{position:relative;width:min(400px,100%)}
+.brand{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:28px}
+.brand span{font-size:26px;font-weight:700;letter-spacing:-.02em}
+.card{background:#161B22;border:1px solid #262C36;border-radius:16px;padding:32px 28px;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+h1{margin:0 0 6px;font-size:20px;font-weight:600}
+.lead{margin:0 0 24px;color:#8B94A3;font-size:14px}
+label{display:block;font-size:13px;font-weight:500;color:#C5CBD3;margin:0 0 6px}
+input{display:block;width:100%;margin:0 0 18px;padding:12px 14px;min-height:46px;background:#0E1116;border:1px solid #2F3743;border-radius:10px;color:#E6E8EB;font:inherit}
+input:focus{outline:none;border-color:#F2B84B;box-shadow:0 0 0 3px rgba(242,184,75,.2)}
+input.code{font:600 24px/1 "JetBrains Mono",Consolas,monospace;letter-spacing:.3em;text-align:center}
+button{width:100%;min-height:46px;margin-top:4px;border:0;border-radius:10px;background:#F2B84B;color:#0E1116;font:600 15px Inter,"Segoe UI",sans-serif;cursor:pointer}
+button:hover{background:#FFC965}
+button:focus-visible,a:focus-visible{outline:2px solid #F2B84B;outline-offset:3px}
+.error{margin:0 0 18px;padding:10px 12px;border:1px solid #6B2E2A;border-radius:10px;background:#221413;color:#FFC4BF;font-size:14px}
+.hint{margin:18px 0 0;color:#8B94A3;font-size:13px}
+a{color:#F2B84B}
+code{display:block;margin:12px 0;padding:12px;background:#0E1116;border:1px solid #2F3743;border-radius:10px;font:13px/1.5 "JetBrains Mono",Consolas,monospace;color:#E6E8EB;white-space:pre-wrap;word-break:break-all}
+footer{margin-top:20px;text-align:center;color:#6B7482;font-size:12px}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <svg width="40" height="40" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8" fill="#F2B84B"/><path d="M4.5 14 L10 11 L16 14.5 L22 11 L27.5 14" stroke="#0E1116" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="11" r="2" fill="#0E1116"/><path d="M16 14 L16 20.5" stroke="#0E1116" stroke-width="3" stroke-linecap="round"/><path d="M13 25 L16 20 L19 25 Z" fill="#0E1116"/></svg>
+    <span>kestrel</span>
+  </div>
+  <div class="card">
+  {% if step == 'setup' %}
+    <h1>Finish setting up sign-in</h1>
+    <p class="lead">Kestrel needs two-step sign-in before anyone can sign in. Set it up on the server, with your authenticator app ready:</p>
+    <code>sudo -u alpaca /opt/alpaca-paper-bot/venv/bin/python /opt/alpaca-paper-bot/setup_2fa.py</code>
+    <p class="hint">It shows a QR code to scan, then asks for a code to confirm. Reload this page when it's done.</p>
+  {% elif step == 'code' %}
+    <h1>Enter your code</h1>
+    <p class="lead">Open your authenticator app and enter the 6-digit code for Kestrel.</p>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label for="code">Code</label>
+      <input class="code" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="11" required autofocus placeholder="000000">
+      <button type="submit">Verify</button>
+    </form>
+    <p class="hint">Lost your phone? Enter one of your recovery codes instead, like <span style="font-family:monospace">ab12c-3d45e</span>. <a href="{{ base }}/login">Start again</a></p>
+  {% else %}
+    <h1>Sign in</h1>
+    <p class="lead">Sign in to your trading dashboard.</p>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required {% if not username %}autofocus{% endif %} value="{{ username or '' }}">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required {% if username %}autofocus{% endif %}>
+      <button type="submit">Continue</button>
+    </form>
+  {% endif %}
+  </div>
+  <footer>Kestrel v{{ version }} · two-step sign-in</footer>
+</main>
+</body>
+</html>

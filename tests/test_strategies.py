@@ -230,13 +230,15 @@ class StrategyApiTests(unittest.TestCase):
         database.set_credential("dashboard_username", "tester")
         database.set_credential("dashboard_password_hash", generate_password_hash("a-long-test-password"))
         import web_app
-        self.client = web_app.app.test_client()
-        self.h = {"Authorization": "Basic " + base64.b64encode(b"tester:a-long-test-password").decode(),
-                  "X-Requested-With": "AlpacaAdmin"}
+        from signin_helper import signed_in_client
+        self.client = signed_in_client(web_app.app, "tester")
+        self.h = {"X-Requested-With": "AlpacaAdmin"}
 
     def test_requires_auth(self):
-        self.assertEqual(self.client.get("/alpaca/api/strategies").status_code, 401)
-        self.assertEqual(self.client.put("/alpaca/api/strategies/global", json={"strategy": "macd"}).status_code, 401)
+        import web_app
+        anon = web_app.app.test_client()
+        self.assertEqual(anon.get("/alpaca/api/strategies").status_code, 401)
+        self.assertEqual(anon.put("/alpaca/api/strategies/global", json={"strategy": "macd"}).status_code, 401)
 
     def test_list_switch_global_and_symbol_with_audit(self):
         r = self.client.get("/alpaca/api/strategies", headers=self.h).get_json()
