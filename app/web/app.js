@@ -262,7 +262,7 @@ function kChart(points){
  <path d="M0 55H${W}M0 110H${W}M0 165H${W}" stroke="#1E242D" vector-effect="non-scaling-stroke"/><path d="${line} L${W} ${H} L0 ${H}Z" fill="url(#kfill)"/><path d="${line}" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
  <div class="k-chart-x num"><span>${ticks[0]}</span><span>${ticks[1]}</span><span>${ticks[2]}</span></div></div>`;
 }
-function kSpark(vals,up){if(!vals||vals.length<2)return'';const lo=Math.min(...vals),hi=Math.max(...vals),s=(hi-lo)||1;return`<svg class="k-spark" viewBox="0 0 120 36" aria-hidden="true"><path d="M${vals.map((v,i)=>`${(i*120/(vals.length-1)).toFixed(1)} ${(33-(v-lo)/s*30).toFixed(1)}`).join(' L')}" fill="none" stroke="${up?'#3FB68B':'#F0716B'}" stroke-width="1.8" stroke-linejoin="round"/></svg>`}
+function kSpark(vals,up){if(!vals||vals.length<2)return'';const mn=Math.min(...vals),mx=Math.max(...vals),s=Math.max(mx-mn,(mx+mn)/2*.04)||1,lo=(mn+mx)/2-s/2;return`<svg class="k-spark" viewBox="0 0 120 36" role="img" aria-label="Last 30 days"><title>Last 30 days</title><path d="M${vals.map((v,i)=>`${(i*120/(vals.length-1)).toFixed(1)} ${(33-(v-lo)/s*30).toFixed(1)}`).join(' L')}" fill="none" stroke="${up?'#3FB68B':'#F0716B'}" stroke-width="1.8" stroke-linejoin="round"/></svg>`}
 function kReason(reason,side,names){
  const r=String(reason||'').toLowerCase();
  if(r.startsWith('stop-loss'))return r.includes('max-loss')?'Maximum-loss stop':r.includes('trailing')?'Trailing stop':'Stop-loss (ATR)';

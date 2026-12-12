@@ -90,9 +90,12 @@ def payload():
                             "GROUP BY symbol) last ON p.id=last.id").fetchall():
             qty = float(r["signed_qty"] if r["signed_qty"] is not None else r["qty"] or 0)
             price = float(r["current_price"] or 0)
+            # One point per day (the day's last snapshot), last 30 days. The bot writes two snapshots
+            # per cycle from slightly different price sources; per-cycle points drew a zigzag of noise.
             spark = [float(x[0]) for x in db.execute(
-                "SELECT current_price FROM position_snapshots WHERE symbol=? AND current_price IS NOT NULL "
-                "ORDER BY id DESC LIMIT 60", (r["symbol"],)).fetchall()][::-1]
+                "SELECT current_price FROM position_snapshots WHERE id IN (SELECT MAX(id) FROM position_snapshots "
+                "WHERE symbol=? AND current_price>0 GROUP BY substr(timestamp,1,10)) ORDER BY id DESC LIMIT 30",
+                (r["symbol"],)).fetchall()][::-1]
             positions[r["symbol"]] = {"stop": _stop_for(db, r["symbol"], qty, price), "spark": spark}
     for p in positions.values():
         stop = p["stop"]
