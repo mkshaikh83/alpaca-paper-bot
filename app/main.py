@@ -171,20 +171,50 @@ def order_quantity(symbol: str, budget: float, price: float, use_risk_sizing: bo
     return float(max(int(raw), 0))
 
 
+
+def alpaca_unreachable(exc: BaseException) -> bool:
+    """True for errors that mean "can't reach Alpaca right now" (network, timeout, 5xx),
+    False for errors a retry won't fix (bad keys, bad request)."""
+    import requests
+    if isinstance(exc, (requests.exceptions.RequestException, ConnectionError, TimeoutError)):
+        return True
+    status = getattr(exc, "status_code", None)
+    try:
+        return int(status) >= 500
+    except (TypeError, ValueError):
+        return False
+
+
+def wait_for_alpaca(step, what: str, sleep=time.sleep, first_delay: int = 15, max_delay: int = 300):
+    """Run step(); while Alpaca is unreachable, wait and try again (15 s doubling to 5 min).
+    Lets the service start during an Alpaca outage or maintenance instead of crash-looping."""
+    delay = first_delay
+    while True:
+        try:
+            return step()
+        except Exception as exc:  # noqa: BLE001 - re-raised unless it's an outage
+            if not alpaca_unreachable(exc):
+                raise
+            print(f"[{datetime.now()}] {what}: can't reach Alpaca ({type(exc).__name__}: {str(exc)[:160]}). "
+                  f"Trying again in {delay}s.", flush=True)
+            sleep(delay)
+            delay = min(delay * 2, max_delay)
+
+
 def run(symbols: list[str], interval: int, use_risk_sizing: bool, fixed_qty: int) -> None:
     symbols = list(dict.fromkeys(symbol.strip().upper() for symbol in symbols if symbol.strip()))
     config.validate_pool_configuration(symbols)
 
     feed = DataFeed()
     executor = Executor()
-    pool_manager = PoolManager(symbols, executor.get_equity())
+    pool_manager = PoolManager(symbols, wait_for_alpaca(executor.get_equity, "Startup"))
     pool_manager.print_configuration()
 
     # V21.5: complete recovery before waiting for the normal strategy interval.
     startup_pass = 0
     while startup_pass < 3:
         startup_pass += 1
-        startup = executor.integrity_cycle()
+        startup = wait_for_alpaca(executor.integrity_cycle, "Startup integrity check")
         status = startup["integrity"]["status"]
         allowed = bool(startup.get("entries_allowed"))
         print(f"[{datetime.now()}] Startup integrity pass {startup_pass}: status={status}; repairs={startup['repairs']}; entries_allowed={allowed}.")
