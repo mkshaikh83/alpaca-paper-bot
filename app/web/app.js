@@ -333,7 +333,10 @@ async function overview(){
 }
 dashboard=overview;
 const kRouteBase=route;
-route=async function(){kChrome();const a=$('#app');if(a&&!(kPath()===''&&a.querySelector('.k-overview')))a.innerHTML='<div class="panel">Loading…</div>';await kRouteBase();kChrome()};
+const kGetBase=get;
+get=async function(u,o){const d=await kGetBase(u,o);if(String(u).startsWith('/alpaca/api/operations'))K.opsError=d&&d.stale_error||null;return d};
+function kSystemNotice(){if(kPath()!=='system'||!K.opsError)return;const a=$('#app');if(!a||a.querySelector('.k-ops-notice'))return;a.insertAdjacentHTML('afterbegin',`<div class="notice warn k-ops-notice">${kEsc(K.opsError)}. Everything else on this page is from the bot's own records.</div>`)}
+route=async function(){kChrome();const a=$('#app');if(a&&!(kPath()===''&&a.querySelector('.k-overview')))a.innerHTML='<div class="panel">Loading…</div>';await kRouteBase();kChrome();kSystemNotice();setTimeout(kSystemNotice,1500)};
 onpopstate=route;
 kChrome();kStatus();
 setInterval(kStatus,60000);
