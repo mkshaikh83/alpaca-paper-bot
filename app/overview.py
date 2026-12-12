@@ -11,6 +11,7 @@ import requests
 from datetime import datetime, timezone
 
 import config
+import alpaca_status
 import exit_policy
 from database import connect, get_setting, get_symbol_strategy
 from strategy_library import catalogue
@@ -101,9 +102,11 @@ def payload():
         stop = p["stop"]
         if stop and stop.get("strategy"):
             stop["strategy_name"] = names.get(stop["strategy"], stop["strategy"])
+    mode = "paper" if config.PAPER_TRADING else "live"
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "mode": "paper" if config.PAPER_TRADING else "live",
+        "mode": mode,
+        "alpaca": alpaca_status.status(mode),
         "market": _market_clock(),
         "bot": bot,
         "strategy": {"key": global_strategy, "name": names.get(global_strategy, global_strategy)},

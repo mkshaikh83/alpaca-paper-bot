@@ -1,3 +1,11 @@
+# V23.2: Alpaca status
+
+- New "Alpaca" pill in the header (normal, maintenance, slow, outage) from Alpaca's public status page; click it to open the page
+- A banner on every page during Alpaca maintenance or incidents, with the times in your time zone and Alpaca's own notice
+- Only the parts of Alpaca the bot uses count (the trading API for paper or live, and stock market data)
+- The status page is checked every 5 minutes with a short time limit, and needs no API keys
+- Since V23.1: time limits on every Alpaca call, the bot waits out Alpaca outages at start-up, the System page loads during an outage, 30-day position charts
+
 # V23.1: Kestrel
 
 - New name and look: Kestrel, with a new logo, colours and fonts on every page

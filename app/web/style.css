@@ -144,3 +144,13 @@ main{width:min(1320px,calc(100% - 40px))}
  .kpi b{font-size:clamp(16px,5vw,24px);overflow-wrap:anywhere}
 }
 :root{color-scheme:dark}
+/* Alpaca status banner (v23.2) */
+.k-banner{border-bottom:1px solid #3A3220;background:#1C1A14}
+.k-banner.bad{border-color:#6B2E2A;background:#221413}
+.k-banner-inner{max-width:1320px;margin:auto;padding:12px 20px;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.k-banner b{color:#F5DFA8}.k-banner.bad b{color:#FFC4BF}
+.k-banner-when{color:#C9B98F;font-size:13px}.k-banner.bad .k-banner-when{color:#E6A9A3}
+.k-banner p{margin:4px 0 0;color:#C5CBD3;font-size:13px;max-width:900px}
+.k-banner details{margin-top:6px;font-size:13px;color:#C5CBD3}.k-banner summary{cursor:pointer;color:#E9D6A8}
+.k-banner a{white-space:nowrap;font-size:13px}
+a.k-pill{color:#C5CBD3}a.k-pill:hover{color:var(--text);border-color:#3A4250}

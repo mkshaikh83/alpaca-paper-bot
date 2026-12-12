@@ -30,6 +30,9 @@ class OverviewTests(unittest.TestCase):
             for t in ("bot_cycles", "position_snapshots", "position_entries"):
                 db.execute(f"DELETE FROM {t}")
         overview._CLOCK_CACHE.update(at=0.0, value=None)
+        patcher = mock.patch.object(overview.alpaca_status, "status", return_value={"known": False, "level": "unknown"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _snapshot(self, symbol, qty, entry, price, when):
         with database.connect() as db:
