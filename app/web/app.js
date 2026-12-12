@@ -295,7 +295,8 @@ const kSignal=s=>({BUY:'buy signal',SELL:'sell signal',HOLD:'waiting for a buy s
 async function overview(){
  const t=++K.token,app=$('#app');
  if(!app.querySelector('.k-overview'))app.innerHTML='<div class="panel">Loading overview…</div>';
- let o;try{o=await kGetOverview()}catch(e){o={positions:{},strategy:{name:'-'},strategy_names:{},bot:{},mode:'paper'}}
+ let o;try{o=await Promise.race([kGetOverview(),new Promise((_,no)=>setTimeout(()=>no(Error('slow')),8000))])}catch(e){o=K.ov||{positions:{},strategy:{name:'-'},strategy_names:{},bot:{},mode:'paper'};kGetOverview().then(()=>{if(kPath()==='')overview()}).catch(()=>{})}
+ try{
  if(t!==K.token||kPath()!=='')return;
  const d=data,ov=d.overview,an=d.analytics||{},hist=d.equity_history||[];
  const cut={'1W':7,'1M':31,'3M':93}[K.period],since=cut?Date.now()-cut*864e5:0,pts=hist.filter(x=>new Date(x.timestamp).getTime()>=since);
@@ -328,10 +329,11 @@ async function overview(){
  </div>`;
  app.querySelectorAll('[data-period]').forEach(btn=>btn.onclick=()=>{K.period=btn.dataset.period;overview()});
  if(syms.some(x=>(x.position||{}).side==='short')&&typeof shortEmergencyPanel==='function')shortEmergencyPanel();
+ }catch(e){app.innerHTML=`<div class="panel error"><h2>Overview failed to load</h2><p>${kEsc(e.message)}</p></div>`}
 }
 dashboard=overview;
 const kRouteBase=route;
-route=async function(){await kRouteBase();kChrome()};
+route=async function(){kChrome();await kRouteBase();kChrome()};
 onpopstate=route;
 kChrome();kStatus();
 setInterval(kStatus,60000);
