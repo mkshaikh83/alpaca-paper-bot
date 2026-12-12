@@ -167,7 +167,11 @@ def api_operations():
     try:
         from executor import Executor
         executor=Executor();threshold=request.args.get('threshold',get_setting('stale_order_threshold_minutes',30,int))
-        return jsonify({'stale':stale_orders(executor,threshold),'history':history_page(request.args.get('page',1),request.args.get('page_size',25),request.args.get('action'),request.args.get('result')),'paper_trading':get_setting('paper_trading',False,bool)})
+        # The stale-order check needs Alpaca. If Alpaca can't be reached, still return the rest so
+        # the System page loads, and say what couldn't be checked.
+        try:stale,stale_error=stale_orders(executor,threshold),None
+        except Exception as exc:stale,stale_error=[],f'Could not reach Alpaca to check for stale orders: {exc}'
+        return jsonify({'stale':stale,'stale_error':stale_error,'history':history_page(request.args.get('page',1),request.args.get('page_size',25),request.args.get('action'),request.args.get('result')),'paper_trading':get_setting('paper_trading',False,bool)})
     except Exception as exc:return jsonify({'error':str(exc)}),400
 
 @app.post(BASE_PATH+'/api/operations/refresh-orders')
