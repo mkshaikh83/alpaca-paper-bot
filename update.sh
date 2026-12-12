@@ -175,3 +175,9 @@ say "Open the dashboard at:"
 show_dashboard_urls
 say "Backups: $CODE_BACKUP (code), $DB_BACKUP (database)"
 say "Undo with: sudo sh $ROOT/update.sh --rollback"
+if ! runuser -u alpaca -- env ALPACA_DB_PATH="$APP/data/alpaca.db" "$APP/venv/bin/python" -c "import sys; sys.path.insert(0, '$APP'); from database import get_credential; sys.exit(0 if get_credential('totp_secret') else 1)" 2>/dev/null; then
+    say ""
+    say "ACTION NEEDED: sign-in now needs an authenticator code, and it isn't set up yet."
+    say "Nobody can sign in to the dashboard until you run (have your authenticator app ready):"
+    say "    sudo -u alpaca $APP/venv/bin/python $APP/setup_2fa.py"
+fi

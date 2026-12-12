@@ -5,7 +5,6 @@ import os
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from flask import Flask,Response,jsonify,redirect,request,send_file,send_from_directory
-from werkzeug.security import check_password_hash
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
 from alpaca.data.timeframe import TimeFrame
@@ -25,42 +24,18 @@ from admin import *
 BASE_PATH=os.getenv('DASHBOARD_BASE_PATH','/alpaca').rstrip('/');STATIC_DIR=Path(__file__).parent/'web';app=Flask(__name__,static_folder=None)
 
 # --- Authentication ---------------------------------------------------
-# Every route in this app (dashboard, all /api/* endpoints including the
-# admin/credential/short-selling/service-restart ones) requires HTTP Basic
-# Auth. Credentials are set during install (or via set_dashboard_password.py)
-# and stored the same way the Alpaca keys already are — as a row in the
-# credentials table — but the password itself is stored as a salted hash,
-# never in plaintext, and compared with werkzeug's constant-time check.
-#
-# This fails CLOSED: if no dashboard username/password has been configured
-# yet, every request is rejected rather than allowed through. A previous
-# version of this app had no authentication at all on any route, including
-# ones that can replace your Alpaca API credentials or restart the service
-# as root — do not remove or bypass this check.
-def _auth_ok():
-    stored_user=get_credential('dashboard_username')
-    stored_hash=get_credential('dashboard_password_hash')
-    if not stored_user or not stored_hash:
-        return False
-    auth=request.authorization
-    if not auth or not auth.username or auth.password is None:
-        return False
-    user_ok=hmac.compare_digest(auth.username, stored_user)
-    pass_ok=check_password_hash(stored_hash, auth.password)
-    return user_ok and pass_ok
-
-_UNAUTHENTICATED_PATHS = {BASE_PATH + '/api/health'}  # minimal info, used by validate_install.sh and monitoring
-
-@app.before_request
-def _require_auth():
-    if request.path in _UNAUTHENTICATED_PATHS:
-        return
-    if not _auth_ok():
-        return Response(
-            'Authentication required.',
-            401,
-            {'WWW-Authenticate': 'Basic realm="Kestrel"'},
-        )
+# Every route except the health check and the sign-in pages needs a signed-in
+# session: password, then an authenticator code (see auth.py). It fails CLOSED:
+# with no password or no 2FA set up, nobody can sign in. A previous version of
+# this app had no authentication at all, including on the routes that replace
+# your Alpaca API keys or restart the service: do not remove or bypass this.
+import auth
+from flask import render_template_string
+KESTREL_VERSION='23.3'
+_LOGIN_TEMPLATE=(STATIC_DIR/'login.html').read_text(encoding='utf-8')
+def _render_login(step,**ctx):
+    return render_template_string(_LOGIN_TEMPLATE,step=step,base=BASE_PATH,version=KESTREL_VERSION,**ctx)
+auth.install(app,BASE_PATH,_render_login)
 # ------------------------------------------------------------------------
 def rows(sql,p=()):
  with connect() as db:return [dict(r) for r in db.execute(sql,p)]

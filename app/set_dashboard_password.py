@@ -13,6 +13,7 @@ Usage:
 import getpass
 import sys
 
+from auth import sign_out_everywhere
 from database import set_credential
 from werkzeug.security import generate_password_hash
 
@@ -35,9 +36,8 @@ def main():
 
     set_credential("dashboard_username", username)
     set_credential("dashboard_password_hash", generate_password_hash(password))
-    print(f"Dashboard credentials set for user '{username}'.")
-    print("Restart the dashboard service for this to take effect if it's "
-          "already running: sudo alpaca-bot-control restart")
+    sign_out_everywhere()
+    print(f"Dashboard credentials set for user '{username}'. Every device has been signed out.")
 
 
 if __name__ == "__main__":

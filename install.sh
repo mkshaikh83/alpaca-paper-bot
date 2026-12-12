@@ -113,9 +113,12 @@ systemctl enable --now nginx alpaca-dashboard.service alpaca-paper-bot.service
 # request through it 404s even though the Flask app itself is fine.
 systemctl reload nginx
 sleep 5
-DASH_USER="$DASH_USER" DASH_PASS="$DASH_PASS" "$ROOT/validate_install.sh"
+"$ROOT/validate_install.sh"
 unset DASH_PASS API_KEY SECRET_KEY
+echo ''
+echo 'Now set up two-step sign-in. Have your authenticator app ready.'
+runuser -u alpaca -- env ALPACA_DB_PATH="$DB" "$APP/venv/bin/python" "$APP/setup_2fa.py" || echo 'Two-step sign-in is not set up yet; nobody can sign in until it is. Run: sudo -u alpaca /opt/alpaca-paper-bot/venv/bin/python /opt/alpaca-paper-bot/setup_2fa.py'
 echo "Kestrel V$VERSION clean installation completed successfully."
 echo 'Open the dashboard at:'
 show_dashboard_urls
-echo "Log in with the dashboard username you set. To change the password later, run: sudo -u alpaca ALPACA_DB_PATH=$DB $APP/venv/bin/python $APP/set_dashboard_password.py"
+echo "Sign in with your username, password and authenticator code. To change the password later: sudo -u alpaca ALPACA_DB_PATH=$DB $APP/venv/bin/python $APP/set_dashboard_password.py"

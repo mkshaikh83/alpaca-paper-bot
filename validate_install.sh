@@ -3,11 +3,9 @@ set -eu
 APP=/opt/alpaca-paper-bot
 DB="$APP/data/alpaca.db"
 VERSION=$(cat "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/VERSION" 2>/dev/null || echo 23.0)
-# DASH_USER/DASH_PASS must be passed in by the caller (install.sh does this)
-# for the authenticated route checks below. The health endpoint is the one
-# route exempt from auth (see web_app.py), so it's checked without -u.
-: "${DASH_USER:?DASH_USER must be set — run via install.sh, or export it yourself}"
-: "${DASH_PASS:?DASH_PASS must be set — run via install.sh, or export it yourself}"
+# Sign-in is a password plus an authenticator code (auth.py), so this script
+# can't sign in itself. It checks instead that the sign-in page works and that
+# every protected route refuses a visitor who isn't signed in.
 [ -x "$APP/venv/bin/python" ]
 "$APP/venv/bin/python" -m py_compile "$APP/"*.py
 node --check "$APP/web/app.js"
@@ -18,9 +16,12 @@ systemctl is-active --quiet alpaca-dashboard.service
 systemctl is-active --quiet alpaca-paper-bot.service
 curl -fsS http://127.0.0.1:8765/alpaca/api/health >/dev/null
 curl -fsS http://127.0.0.1/alpaca/api/health >/dev/null
-curl -fsS -u "${DASH_USER}:${DASH_PASS}" "http://127.0.0.1/alpaca/api/dashboard" >/dev/null || { echo 'ERROR: authenticated request failed — check dashboard credentials' >&2; exit 1; }
+curl -fsS http://127.0.0.1/alpaca/login >/dev/null || { echo 'ERROR: the sign-in page does not load' >&2; exit 1; }
 curl -fsS "http://127.0.0.1/alpaca/api/dashboard" >/dev/null 2>&1 && { echo 'ERROR: unauthenticated request to a protected route succeeded — auth is not enforced' >&2; exit 1; }
-for route in portfolio orders analytics trade-journal investigation system settings advanced; do curl -fsS -u "${DASH_USER}:${DASH_PASS}" "http://127.0.0.1/alpaca/$route" >/dev/null; done
+for route in "" portfolio orders analytics trade-journal investigation system settings advanced; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1/alpaca/$route")
+  [ "$code" = 302 ] || { echo "ERROR: /alpaca/$route answered $code to a visitor who isn't signed in (expected a redirect to sign-in)" >&2; exit 1; }
+done
 # Explicit cd, same reasoning as install.sh: "python -" resolves sys.path[0]
 # to the CURRENT WORKING DIRECTORY, not to $APP. This script currently only
 # works by accident when run as the tail end of install.sh (which happens
