@@ -52,6 +52,8 @@ class AlpacaStatusTests(unittest.TestCase):
         s = alpaca_status.summarise(feed(paper="under_maintenance", live="under_maintenance", maintenance=[MAINT]), "paper", NOW)
         self.assertEqual(s["level"], "maintenance")
         self.assertEqual(s["affected"], ["Paper Account API", "Paper Order API"])   # not the live ones in paper mode
+        self.assertEqual(s["affected_groups"], ["paper trading"])
+        self.assertEqual(s["text"], "Paper trading is under maintenance.")
         self.assertEqual(s["events"][0]["kind"], "maintenance")
         self.assertIn("3 hours", s["events"][0]["note"])
 
@@ -67,6 +69,13 @@ class AlpacaStatusTests(unittest.TestCase):
         s = alpaca_status.summarise(feed(data="partial_outage"), "paper", NOW)
         self.assertEqual(s["level"], "outage")
         self.assertIn("https://data.alpaca.markets/v2/stocks/bars", s["affected"])
+        self.assertEqual(s["affected_groups"], ["market data"])
+
+    def test_plain_groups_from_tonights_names(self):
+        names = ["Paper Account API", "https://data.alpaca.markets/v2/stocks/auctions", "Paper Order API",
+                 "https://data.alpaca.markets/v2/stocks/bars", "Paper Positions API"]
+        self.assertEqual(alpaca_status._plain_groups(names), ["paper trading", "market data"])
+        self.assertEqual(alpaca_status._join(["paper trading", "market data"]), "paper trading and market data")
 
     def test_open_incident_raises_level(self):
         inc = {"name": "Paper orders delayed", "status": "investigating", "impact": "minor",
