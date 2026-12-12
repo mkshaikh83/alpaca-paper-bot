@@ -46,6 +46,25 @@ def _parse_time(value):
         return None
 
 
+def _plain_groups(names):
+    """Alpaca's component names in plain words: 'Paper Order API', 'https://data.alpaca.markets/v2/stocks/bars'
+    and so on become 'paper trading', 'live trading' and 'market data', in that order, without repeats."""
+    found = []
+    for n in names:
+        low = n.lower()
+        label = ("paper trading" if "paper" in low else
+                 "market data" if "data" in low else
+                 "live trading" if "live" in low or "trading" in low or low.endswith(" api") else "other services")
+        if label not in found:
+            found.append(label)
+    order = ["paper trading", "live trading", "market data", "other services"]
+    return sorted(found, key=order.index)
+
+
+def _join(items):
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
 def summarise(summary, mode, now=None):
     """Turn summary.json into what the dashboard shows. Pure function: easy to test."""
     now = now or datetime.now(timezone.utc)
@@ -86,11 +105,13 @@ def summarise(summary, mode, now=None):
 
     level = _LEVEL[worst]
     names = [c["name"] for c in affected][:6]
+    groups = _plain_groups([c["name"] for c in affected])
     if level == "ok":
         text = "All Alpaca services the bot uses are working normally."
     else:
-        text = f"Alpaca: {', '.join(names) or 'some services'} {_WORDS.get(affected[0]['status'] if affected else 'under_maintenance')}."
-    return {"known": True, "level": level, "text": text, "affected": names, "events": events,
+        what = _join(groups) or "Some services"
+        text = f"{what[0].upper() + what[1:]} {'is' if len(groups) == 1 else 'are'} {_WORDS.get(affected[0]['status'] if affected else 'under_maintenance')}."
+    return {"known": True, "level": level, "text": text, "affected": names, "affected_groups": groups, "events": events,
             "page_url": PAGE_URL, "updated_at": (summary.get("page") or {}).get("updated_at")}
 
 

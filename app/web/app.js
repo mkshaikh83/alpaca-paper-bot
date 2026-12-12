@@ -260,13 +260,14 @@ function kBanner(al){
  const ev=(al.events||[])[0];
  if(!al.known||al.level==='ok'&&!ev){el.hidden=true;el.innerHTML='';return}
  let head,when='',body='';
- if(ev&&ev.kind==='maintenance'){head=ev.status==='scheduled'?`Alpaca maintenance coming up: ${kEsc(ev.name)}`:`Alpaca maintenance in progress: ${kEsc(ev.name)}`;when=ev.starts?` · ${t(ev.starts)}${ev.ends?' to '+t(ev.ends):''} (your time)`:''}
- else if(ev){head=`Alpaca incident: ${kEsc(ev.name)}`;when=ev.starts?` · since ${t(ev.starts)}`:''}
+ if(ev&&ev.kind==='maintenance'){head=ev.status==='scheduled'?'Alpaca maintenance coming up':'Alpaca maintenance in progress';when=ev.starts?` · ${t(ev.starts)}${ev.ends?' to '+t(ev.ends):''} (your time)`:''}
+ else if(ev){head='Alpaca incident';when=ev.starts?` · since ${t(ev.starts)}`:''}
  else head=kEsc(al.text);
- if(al.level!=='ok')body=`${kEsc(al.affected.length?al.affected.join(', ')+' affected. ':'')}The bot can't trade while this lasts; it waits and carries on by itself when Alpaca is back.`;
+ const g=al.affected_groups||[],gs=g.length?(g.length===1?g[0]:g.slice(0,-1).join(', ')+' and '+g[g.length-1]):'';
+ if(al.level!=='ok')body=`${gs?kEsc(gs[0].toUpperCase()+gs.slice(1))+(g.length===1?' is':' are')+' affected. ':''}The bot can't trade while this lasts; it waits and carries on by itself when Alpaca is back.`;
  else body='Nothing is affected yet. The bot will wait out the maintenance by itself.';
  el.className='k-banner '+(al.level==='outage'?'bad':'warn');
- el.innerHTML=`<div class="k-banner-inner"><div><b>${head}</b><span class="k-banner-when">${when}</span><p>${body}</p>${ev&&ev.note?`<details><summary>Alpaca's notice</summary><p>${kEsc(ev.note)}</p></details>`:''}</div><a href="${kEsc((ev&&ev.link)||al.page_url)}" target="_blank" rel="noopener">Alpaca status →</a></div>`;
+ el.innerHTML=`<div class="k-banner-inner"><div><b>${head}</b><span class="k-banner-when">${when}</span><p>${body}</p>${ev?`<details><summary>Alpaca's notice</summary><p><b>${kEsc(ev.name)}</b></p>${ev.note?`<p>${kEsc(ev.note)}</p>`:''}</details>`:''}</div><a href="${kEsc((ev&&ev.link)||al.page_url)}" target="_blank" rel="noopener">Alpaca status →</a></div>`;
  el.hidden=false;
 }
 function kChart(points){
