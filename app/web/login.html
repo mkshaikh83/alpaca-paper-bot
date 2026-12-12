@@ -40,9 +40,17 @@ footer{margin-top:20px;text-align:center;color:#6B7482;font-size:12px}
   <div class="card">
   {% if step == 'setup' %}
     <h1>Finish setting up sign-in</h1>
+    {% if lan %}
     <p class="lead">Kestrel needs two-step sign-in before anyone can sign in. Set it up on the server, with your authenticator app ready:</p>
     <code>sudo -u alpaca /opt/alpaca-paper-bot/venv/bin/python /opt/alpaca-paper-bot/setup_2fa.py</code>
-    <p class="hint">It shows a QR code to scan, then asks for a code to confirm. Reload this page when it's done.</p>
+    <p class="hint">It shows a QR code to scan, then asks for a code to confirm. Reload this page when it's done. For home-network-only use without codes, add <span style="font-family:monospace">--off</span> instead.</p>
+    {% else %}
+    <p class="lead">Sign-in isn't available yet. It has to be finished on the server itself.</p>
+    {% endif %}
+  {% elif step == 'lan-only' %}
+    <h1>Home network only</h1>
+    <p class="lead">Two-step sign-in is switched off on this Kestrel, so it only accepts sign-ins from its own network.</p>
+    <p class="hint">To sign in from anywhere, two-step sign-in has to be turned on from the server itself.</p>
   {% elif step == 'code' %}
     <h1>Enter your code</h1>
     <p class="lead">Open your authenticator app and enter the 6-digit code for Kestrel.</p>
@@ -66,11 +74,11 @@ footer{margin-top:20px;text-align:center;color:#6B7482;font-size:12px}
       <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required {% if not username %}autofocus{% endif %} value="{{ username or '' }}">
       <label for="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required {% if username %}autofocus{% endif %}>
-      <button type="submit">Continue</button>
+      <button type="submit">{{ 'Continue' if two_step else 'Sign in' }}</button>
     </form>
   {% endif %}
   </div>
-  <footer>Kestrel v{{ version }} · two-step sign-in</footer>
+  <footer>Kestrel v{{ version }} · {{ 'two-step sign-in' if two_step else 'home network sign-in' }}</footer>
 </main>
 </body>
 </html>

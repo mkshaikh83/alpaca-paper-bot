@@ -40,6 +40,7 @@ class AuthTests(unittest.TestCase):
         database.set_credential("totp_secret", SECRET)
         database.set_credential("totp_last_step", "0")
         database.set_credential("session_epoch", "e1")
+        database.set_credential("require_2fa", "1")
         with database.connect() as db:
             db.execute("DELETE FROM login_attempts")
         self.c = web_app.app.test_client()
@@ -79,8 +80,10 @@ class AuthTests(unittest.TestCase):
 
     def test_no_2fa_means_nobody_signs_in(self):
         database.set_credential("totp_secret", "")
-        r = self.c.get(B + "/login")
+        r = self.c.get(B + "/login", headers={"X-Forwarded-For": "192.168.50.31"})
         self.assertIn("setup_2fa.py", r.get_data(as_text=True))
+        r = self.c.get(B + "/login", headers={"X-Forwarded-For": "81.2.69.160"})
+        self.assertNotIn("setup_2fa.py", r.get_data(as_text=True))   # no server details for the internet
         r = self.c.post(B + "/login", data={"username": "khurram", "password": "correct horse battery"})
         self.assertNotEqual(r.status_code, 302)
         self.assertEqual(self.c.get(B + "/api/dashboard").status_code, 401)
@@ -182,6 +185,53 @@ class AuthTests(unittest.TestCase):
     def test_login_form_needs_its_token(self):
         r = self.c.post(B + "/login", data={"username": "khurram", "password": "correct horse battery"})
         self.assertEqual(r.status_code, 400)
+
+    # ---- two-step sign-in switched off (home network only)
+    def lan(self):
+        return {"X-Forwarded-For": "192.168.50.31"}
+
+    def internet(self):
+        return {"X-Forwarded-For": "81.2.69.160, 192.168.50.20"}
+
+    def test_2fa_off_password_signs_in_from_home_network(self):
+        database.set_credential("require_2fa", "0")
+        database.set_credential("totp_secret", "")
+        c = self.c
+        token = csrf_from(c.get(B + "/login", headers=self.lan()))
+        r = c.post(B + "/login", headers=self.lan(),
+                   data={"csrf": token, "username": "khurram", "password": "correct horse battery"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r.headers["Location"], B + "/")
+        self.assertEqual(c.get(B + "/api/strategies", headers=self.lan()).status_code, 200)
+
+    def test_2fa_off_refuses_the_internet(self):
+        database.set_credential("require_2fa", "0")
+        r = self.c.get(B + "/login", headers=self.internet())
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("Home network only", r.get_data(as_text=True))
+        r = self.c.post(B + "/login", headers=self.internet(),
+                        data={"csrf": "x", "username": "khurram", "password": "correct horse battery"})
+        self.assertNotEqual(r.status_code, 302)
+
+    def test_2fa_off_session_does_not_work_from_the_internet(self):
+        database.set_credential("require_2fa", "0")
+        token = csrf_from(self.c.get(B + "/login", headers=self.lan()))
+        self.c.post(B + "/login", headers=self.lan(),
+                    data={"csrf": token, "username": "khurram", "password": "correct horse battery"})
+        self.assertEqual(self.c.get(B + "/api/strategies", headers=self.lan()).status_code, 200)
+        self.assertEqual(self.c.get(B + "/api/strategies", headers=self.internet()).status_code, 401)
+
+    def test_turning_2fa_back_on_ends_password_only_sessions(self):
+        database.set_credential("require_2fa", "0")
+        token = csrf_from(self.c.get(B + "/login", headers=self.lan()))
+        self.c.post(B + "/login", headers=self.lan(),
+                    data={"csrf": token, "username": "khurram", "password": "correct horse battery"})
+        database.set_credential("require_2fa", "1")
+        self.assertEqual(self.c.get(B + "/api/strategies", headers=self.lan()).status_code, 401)
+
+    def test_2fa_is_on_unless_switched_off(self):
+        database.set_credential("require_2fa", "")
+        self.assertTrue(auth.two_factor_required())
 
     # ---- transport
     def test_security_headers_and_https_cookie(self):

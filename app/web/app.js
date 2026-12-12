@@ -344,7 +344,7 @@ async function overview(){
    <div><small>Realised P&amp;L</small><span class="num ${pc(an.realised_pnl)}">${+an.realised_pnl>=0?'+':'−'}${money(Math.abs(+an.realised_pnl||0))}</span></div><div><small>Trades</small><span class="num">${an.closed_lots||0}</span></div>
    <div><small>Average win</small><span class="num pos">${money(an.average_win||0)}</span></div><div><small>Average loss</small><span class="num neg">${an.average_loss?'−'+money(Math.abs(an.average_loss)):money(0)}</span></div></div>${lossNote}</div>
  </section>
- <footer class="k-foot num"><span>kestrel v23.3 · ${o.mode==='live'?'live':'paper'} account</span><span>${b.seconds_since_last!=null?`Last check ${kAgo(b.seconds_since_last)} · `:''}${b.cycles_today||0} checks today, ${b.failed_today||0} failed</span></footer>
+ <footer class="k-foot num"><span>kestrel v23.4 · ${o.mode==='live'?'live':'paper'} account</span><span>${b.seconds_since_last!=null?`Last check ${kAgo(b.seconds_since_last)} · `:''}${b.cycles_today||0} checks today, ${b.failed_today||0} failed</span></footer>
  </div>`;
  app.querySelectorAll('[data-period]').forEach(btn=>btn.onclick=()=>{K.period=btn.dataset.period;overview()});
  if(syms.some(x=>(x.position||{}).side==='short')&&typeof shortEmergencyPanel==='function')shortEmergencyPanel();

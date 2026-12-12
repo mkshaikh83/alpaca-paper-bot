@@ -5,8 +5,11 @@ Replaces HTTP Basic Auth. Designed to be safe to put on the internet behind a
 TLS-terminating proxy (HAProxy -> nginx -> waitress):
 
 - Two steps: password, then a TOTP code (or a one-time recovery code). 2FA is
-  always required; it is set up from the server's command line (setup_2fa.py),
-  never over the web, so nobody who only has the password can enrol a device.
+  set up from the server's command line (setup_2fa.py), never over the web, so
+  nobody who only has the password can enrol a device.
+- 2FA can be switched off for home-network-only use (setup_2fa.py --off). Then
+  sign-in, and every session, only works from private (LAN/VPN) addresses: a
+  password alone is never enough from the internet.
 - Session: a signed cookie (HttpOnly, SameSite=Lax, Secure on HTTPS) that ends
   12 hours after sign-in. Changing the password or 2FA signs every device out.
 - Guessing: 5 wrong attempts on the account locks it for 15 minutes; 20 failures
@@ -70,6 +73,19 @@ def sign_out_everywhere():
 
 def two_factor_ready():
     return bool(get_credential("totp_secret"))
+
+
+def two_factor_required():
+    """On unless someone has switched it off on the server (fail safe: unset means on)."""
+    return get_credential("require_2fa") != "0"
+
+
+def from_private_network():
+    try:
+        ip = ipaddress.ip_address(client_ip())
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback
 
 
 # ---------------------------------------------------------------- who is asking
@@ -193,6 +209,8 @@ def signed_in():
         return False
     if time.time() - float(session.get("at", 0)) > SESSION_HOURS * 3600:
         return False
+    if session.get("m") == "password-only" and (two_factor_required() or not from_private_network()):
+        return False  # a password-only session never works from the internet, or once 2FA is back on
     return hmac.compare_digest(user, get_credential("dashboard_username") or "\0")
 
 
@@ -273,14 +291,20 @@ def install(app, base_path, render_login):
         return resp
 
     def page(step, status=200, **ctx):
-        return Response(render_login(step, csrf=csrf_token(), **ctx), status, {"Content-Type": "text/html; charset=utf-8"})
+        return Response(render_login(step, csrf=csrf_token(), two_step=two_factor_required(), lan=from_private_network(), **ctx), status,
+                        {"Content-Type": "text/html; charset=utf-8"})
+
+    def password_only_refused():
+        return (not two_factor_required()) and not from_private_network()
 
     @app.get(login_path)
     def login_form():
         if signed_in():
             return redirect(safe_next(base_path, request.args.get("next")))
-        if not two_factor_ready():
+        if two_factor_required() and not two_factor_ready():
             return page("setup")
+        if password_only_refused():
+            return page("lan-only", 403)
         return page("password", next=request.args.get("next", ""))
 
     @app.post(login_path)
@@ -288,8 +312,10 @@ def install(app, base_path, render_login):
         nxt = request.form.get("next", "")
         if not form_csrf_ok():
             return page("password", 400, next=nxt, error="Your sign-in page had expired. Please try again.")
-        if not two_factor_ready():
+        if two_factor_required() and not two_factor_ready():
             return page("setup")
+        if password_only_refused():
+            return page("lan-only", 403)
         username = request.form.get("username", "")
         if ip_blocked():
             return page("password", 429, next=nxt, error="Too many failed attempts from your network. Try again in 15 minutes.")
@@ -301,6 +327,12 @@ def install(app, base_path, render_login):
             _fail(username, "password", "wrong username or password")
             return page("password", 401, next=nxt, username=username, error="Wrong username or password.")
         session.clear()
+        if not two_factor_required():  # home network only (checked above)
+            _record(username, "password", True)
+            event("INFO", "auth", f"Signed in as '{username}' from {client_ip()} with a password (two-step sign-in is off; home network only)")
+            session.permanent = True
+            session.update(u=username, at=time.time(), ep=session_epoch(), m="password-only", csrf=secrets.token_urlsafe(24))
+            return redirect(safe_next(base_path, nxt))
         session.update(pending=username, pending_at=time.time(), pending_ep=session_epoch(), csrf=secrets.token_urlsafe(24))
         return redirect(f"{code_path}?next={nxt}" if nxt else code_path)
 

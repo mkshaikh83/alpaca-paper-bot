@@ -31,7 +31,7 @@ BASE_PATH=os.getenv('DASHBOARD_BASE_PATH','/alpaca').rstrip('/');STATIC_DIR=Path
 # your Alpaca API keys or restart the service: do not remove or bypass this.
 import auth
 from flask import render_template_string
-KESTREL_VERSION='23.3'
+KESTREL_VERSION='23.4'
 _LOGIN_TEMPLATE=(STATIC_DIR/'login.html').read_text(encoding='utf-8')
 def _render_login(step,**ctx):
     return render_template_string(_LOGIN_TEMPLATE,step=step,base=BASE_PATH,version=KESTREL_VERSION,**ctx)

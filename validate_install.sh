@@ -16,10 +16,11 @@ systemctl is-active --quiet alpaca-dashboard.service
 systemctl is-active --quiet alpaca-paper-bot.service
 curl -fsS http://127.0.0.1:8765/alpaca/api/health >/dev/null
 curl -fsS http://127.0.0.1/alpaca/api/health >/dev/null
-curl -fsS http://127.0.0.1/alpaca/login >/dev/null || { echo 'ERROR: the sign-in page does not load' >&2; exit 1; }
-curl -fsS "http://127.0.0.1/alpaca/api/dashboard" >/dev/null 2>&1 && { echo 'ERROR: unauthenticated request to a protected route succeeded — auth is not enforced' >&2; exit 1; }
+curl -fsSk https://127.0.0.1/alpaca/login >/dev/null || { echo 'ERROR: the sign-in page does not load over HTTPS' >&2; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/alpaca/)" = 301 ] || { echo 'ERROR: plain HTTP does not redirect to HTTPS' >&2; exit 1; }
+curl -fsSk "https://127.0.0.1/alpaca/api/dashboard" >/dev/null 2>&1 && { echo 'ERROR: unauthenticated request to a protected route succeeded — auth is not enforced' >&2; exit 1; }
 for route in "" portfolio orders analytics trade-journal investigation system settings advanced; do
-  code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1/alpaca/$route")
+  code=$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1/alpaca/$route")
   [ "$code" = 302 ] || { echo "ERROR: /alpaca/$route answered $code to a visitor who isn't signed in (expected a redirect to sign-in)" >&2; exit 1; }
 done
 # Explicit cd, same reasoning as install.sh: "python -" resolves sys.path[0]
