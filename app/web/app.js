@@ -246,10 +246,28 @@ async function kStatus(){
  let o;try{o=await kGetOverview(true)}catch(e){$('#k-status').innerHTML=`<span class="k-pill"><i class="dot bad"></i>Status unavailable</span>`;return}
  const badge=$('#mode-badge');if(badge){badge.textContent=o.mode==='live'?'LIVE':'PAPER';badge.className='mode-badge '+o.mode}
  const m=o.market,b=o.bot;
- const market=!m.known?`<span class="k-pill" title="${kEsc(m.error)}"><i class="dot muted"></i>Market status unavailable</span>`:m.is_open?`<span class="k-pill"><i class="dot good"></i>Market open · closes ${kWhen(m.next_close)}</span>`:`<span class="k-pill"><i class="dot warn"></i>Market closed · opens ${kWhen(m.next_open)}</span>`;
+ const market=!m.known?`<span class="k-pill" title="${kEsc(m.error)}"><i class="dot muted"></i>Market status unavailable</span>`:m.is_open?`<span class="k-pill"><i class="dot good"></i>Market open${m.next_close?' · closes '+kWhen(m.next_close):''}</span>`:`<span class="k-pill"><i class="dot warn"></i>Market closed${m.next_open?' · opens '+kWhen(m.next_open):''}</span>`;
  let next='';if(b.running&&b.last_started){const due=new Date(b.last_started).getTime()+b.interval_seconds*1000,mins=Math.max(0,Math.round((due-Date.now())/60000));next=mins<1?' · checking now':` · next check in ${mins} min`}
  const bot=b.running?`<span class="k-pill"><i class="dot good"></i>Bot running${next}</span>`:`<span class="k-pill bad"><i class="dot bad"></i>Bot not reporting${b.seconds_since_last!=null?' · last check '+kAgo(b.seconds_since_last):''}</span>`;
- $('#k-status').innerHTML=market+bot;
+ const al=o.alpaca||{level:'unknown'},alDot={ok:'good',maintenance:'warn',degraded:'warn',outage:'bad'}[al.level]||'muted',alWord={ok:'Alpaca normal',maintenance:'Alpaca maintenance',degraded:'Alpaca slow',outage:'Alpaca outage'}[al.level]||'Alpaca status unknown';
+ const alpaca=`<a class="k-pill${al.level==='outage'?' bad':''}" href="${kEsc(al.page_url||'https://status.alpaca.markets')}" target="_blank" rel="noopener" title="${kEsc(al.text||'')}"><i class="dot ${alDot}"></i>${alWord}</a>`;
+ $('#k-status').innerHTML=alpaca+market+bot;
+ kBanner(al);
+}
+function kBanner(al){
+ const el=$('#k-banner');if(!el)return;
+ const t=iso=>iso?new Date(iso).toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit'}):'';
+ const ev=(al.events||[])[0];
+ if(!al.known||al.level==='ok'&&!ev){el.hidden=true;el.innerHTML='';return}
+ let head,when='',body='';
+ if(ev&&ev.kind==='maintenance'){head=ev.status==='scheduled'?`Alpaca maintenance coming up: ${kEsc(ev.name)}`:`Alpaca maintenance in progress: ${kEsc(ev.name)}`;when=ev.starts?` · ${t(ev.starts)}${ev.ends?' to '+t(ev.ends):''} (your time)`:''}
+ else if(ev){head=`Alpaca incident: ${kEsc(ev.name)}`;when=ev.starts?` · since ${t(ev.starts)}`:''}
+ else head=kEsc(al.text);
+ if(al.level!=='ok')body=`${kEsc(al.affected.length?al.affected.join(', ')+' affected. ':'')}The bot can't trade while this lasts; it waits and carries on by itself when Alpaca is back.`;
+ else body='Nothing is affected yet. The bot will wait out the maintenance by itself.';
+ el.className='k-banner '+(al.level==='outage'?'bad':'warn');
+ el.innerHTML=`<div class="k-banner-inner"><div><b>${head}</b><span class="k-banner-when">${when}</span><p>${body}</p>${ev&&ev.note?`<details><summary>Alpaca's notice</summary><p>${kEsc(ev.note)}</p></details>`:''}</div><a href="${kEsc((ev&&ev.link)||al.page_url)}" target="_blank" rel="noopener">Alpaca status →</a></div>`;
+ el.hidden=false;
 }
 function kChart(points){
  if(points.length<2)return`<div class="k-chart-empty">The chart fills in as the bot records your balance.</div>`;
@@ -325,7 +343,7 @@ async function overview(){
    <div><small>Realised P&amp;L</small><span class="num ${pc(an.realised_pnl)}">${+an.realised_pnl>=0?'+':'−'}${money(Math.abs(+an.realised_pnl||0))}</span></div><div><small>Trades</small><span class="num">${an.closed_lots||0}</span></div>
    <div><small>Average win</small><span class="num pos">${money(an.average_win||0)}</span></div><div><small>Average loss</small><span class="num neg">${an.average_loss?'−'+money(Math.abs(an.average_loss)):money(0)}</span></div></div>${lossNote}</div>
  </section>
- <footer class="k-foot num"><span>kestrel v23.1 · ${o.mode==='live'?'live':'paper'} account</span><span>${b.seconds_since_last!=null?`Last check ${kAgo(b.seconds_since_last)} · `:''}${b.cycles_today||0} checks today, ${b.failed_today||0} failed</span></footer>
+ <footer class="k-foot num"><span>kestrel v23.2 · ${o.mode==='live'?'live':'paper'} account</span><span>${b.seconds_since_last!=null?`Last check ${kAgo(b.seconds_since_last)} · `:''}${b.cycles_today||0} checks today, ${b.failed_today||0} failed</span></footer>
  </div>`;
  app.querySelectorAll('[data-period]').forEach(btn=>btn.onclick=()=>{K.period=btn.dataset.period;overview()});
  if(syms.some(x=>(x.position||{}).side==='short')&&typeof shortEmergencyPanel==='function')shortEmergencyPanel();

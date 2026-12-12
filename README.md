@@ -1,4 +1,4 @@
-# Kestrel V23.1
+# Kestrel V23.2
 
 A trading bot for Alpaca (paper trading today). The code, services and install folder keep the name `alpaca-paper-bot`, so existing installs update in place.
 
