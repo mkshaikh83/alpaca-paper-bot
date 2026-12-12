@@ -78,11 +78,22 @@ class OverviewTests(unittest.TestCase):
             self.assertTrue(overview.payload()["bot"]["running"])
 
     def test_alpaca_outage_does_not_break_the_page(self):
-        with mock.patch("alpaca.trading.client.TradingClient.get_clock", side_effect=ConnectionError("timed out")):
+        import requests
+        with mock.patch.object(overview.requests, "get", side_effect=requests.exceptions.ConnectTimeout("timed out")) as get:
             data = overview.payload()
         self.assertFalse(data["market"]["known"])
         self.assertIn("mode", data)
+        # the clock call must always carry a timeout, or an outage hangs the dashboard
+        self.assertIsNotNone(get.call_args.kwargs.get("timeout"))
 
+    def test_clock_is_cached_between_calls(self):
+        resp = mock.Mock(**{"json.return_value": {"is_open": False, "next_open": "2026-12-14T14:30:00Z", "next_close": None},
+                            "raise_for_status.return_value": None})
+        with mock.patch.object(overview.requests, "get", return_value=resp) as get:
+            first = overview.payload()["market"]
+            overview.payload()
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(first, {"known": True, "is_open": False, "next_open": "2026-12-14T14:30:00Z", "next_close": None})
 
 if __name__ == "__main__":
     unittest.main()

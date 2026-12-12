@@ -6,6 +6,8 @@ market clock. If Alpaca can't be reached (an outage, maintenance, no network)
 the page still loads and says the market state is unknown.
 """
 import time
+
+import requests
 from datetime import datetime, timezone
 
 import config
@@ -21,13 +23,17 @@ def _market_clock():
     now = time.time()
     if _CLOCK_CACHE["value"] is not None and now - _CLOCK_CACHE["at"] < _CLOCK_TTL:
         return _CLOCK_CACHE["value"]
+    # Plain HTTP with a short timeout. alpaca-py has no timeout, so during an Alpaca outage its
+    # get_clock() hung for minutes, holding a dashboard worker and leaving the page on "Loading".
+    base = "https://paper-api.alpaca.markets" if config.PAPER_TRADING else "https://api.alpaca.markets"
     try:
-        from alpaca.trading.client import TradingClient
-        clock = TradingClient(config.ALPACA_API_KEY, config.ALPACA_SECRET_KEY,
-                              paper=config.PAPER_TRADING).get_clock()
-        value = {"known": True, "is_open": bool(clock.is_open),
-                 "next_open": clock.next_open.isoformat() if clock.next_open else None,
-                 "next_close": clock.next_close.isoformat() if clock.next_close else None}
+        r = requests.get(base + "/v2/clock", timeout=(3, 5),
+                         headers={"APCA-API-KEY-ID": config.ALPACA_API_KEY or "",
+                                  "APCA-API-SECRET-KEY": config.ALPACA_SECRET_KEY or ""})
+        r.raise_for_status()
+        clock = r.json()
+        value = {"known": True, "is_open": bool(clock.get("is_open")),
+                 "next_open": clock.get("next_open"), "next_close": clock.get("next_close")}
     except Exception as exc:  # outage, maintenance, no keys: report it, don't break the page
         value = {"known": False, "error": str(exc)[:200]}
     _CLOCK_CACHE.update(at=now, value=value)
