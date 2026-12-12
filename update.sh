@@ -32,11 +32,12 @@ show_dashboard_urls() {
     found=0
     for ip in $(hostname -I 2>/dev/null); do
         case "$ip" in *:*|127.*|169.254.*|172.17.*) continue;; esac
-        echo "  http://$ip/alpaca/"
+        echo "  https://$ip/alpaca/"
         found=1
     done
     [ "$found" -eq 1 ] || echo '  http://<this server address>/alpaca/ (no IPv4 address found; check: ip -4 addr)'
-    echo "  http://$(hostname)/alpaca/ (if your network resolves the name $(hostname))"
+    echo "  https://$(hostname)/alpaca/ (if your network resolves the name $(hostname))"
+    echo "  (self-signed certificate: your browser will ask you to accept it the first time)"
 }
 ETC=${ALPACA_ETC_DIR:-/etc}
 SBIN=${ALPACA_SBIN_DIR:-/usr/local/sbin}
@@ -138,6 +139,8 @@ done
 if ! cmp -s "$ROOT/logrotate/alpaca-paper-bot" "$ETC/logrotate.d/alpaca-paper-bot"; then
     install -o root -g root -m 0644 "$ROOT/logrotate/alpaca-paper-bot" "$ETC/logrotate.d/alpaca-paper-bot"
 fi
+# HTTPS: create the self-signed certificate if there is none (never replaces an existing one)
+KESTREL_TLS_DIR="$ETC/ssl/kestrel" sh "$ROOT/make_cert.sh" || die 'could not create the TLS certificate'
 if ! cmp -s "$ROOT/nginx/alpaca-paper-bot.conf" "$ETC/nginx/sites-available/alpaca-paper-bot"; then
     cp "$ETC/nginx/sites-available/alpaca-paper-bot" "$CODE_BACKUP/nginx-alpaca-paper-bot.conf" 2>/dev/null || true
     install -o root -g root -m 0644 "$ROOT/nginx/alpaca-paper-bot.conf" "$ETC/nginx/sites-available/alpaca-paper-bot"
@@ -158,6 +161,7 @@ systemctl is-active --quiet alpaca-dashboard.service || die 'the dashboard servi
 systemctl is-active --quiet alpaca-paper-bot.service || die 'the bot service did not stay up (see logs/bot-error.log)'
 curl -fsS "http://127.0.0.1:8765/alpaca/api/health" >/dev/null || die 'the dashboard does not answer its health check'
 curl -fsS "http://127.0.0.1/alpaca/api/health" >/dev/null || die 'nginx does not reach the dashboard'
+curl -fsSk "https://127.0.0.1/alpaca/api/health" >/dev/null || die 'nginx does not answer over HTTPS'
 
 UPDATING=0
 # keep the 10 newest code and database backups
@@ -175,9 +179,11 @@ say "Open the dashboard at:"
 show_dashboard_urls
 say "Backups: $CODE_BACKUP (code), $DB_BACKUP (database)"
 say "Undo with: sudo sh $ROOT/update.sh --rollback"
-if ! runuser -u alpaca -- env ALPACA_DB_PATH="$APP/data/alpaca.db" "$APP/venv/bin/python" -c "import sys; sys.path.insert(0, '$APP'); from database import get_credential; sys.exit(0 if get_credential('totp_secret') else 1)" 2>/dev/null; then
+if ! runuser -u alpaca -- env ALPACA_DB_PATH="$APP/data/alpaca.db" "$APP/venv/bin/python" -c "import sys; sys.path.insert(0, '$APP'); from database import get_credential; sys.exit(0 if get_credential('totp_secret') or get_credential('require_2fa') == '0' else 1)" 2>/dev/null; then
     say ""
     say "ACTION NEEDED: sign-in now needs an authenticator code, and it isn't set up yet."
     say "Nobody can sign in to the dashboard until you run (have your authenticator app ready):"
     say "    sudo -u alpaca $APP/venv/bin/python $APP/setup_2fa.py"
+    say "Or, for home-network-only use without codes:"
+    say "    sudo -u alpaca $APP/venv/bin/python $APP/setup_2fa.py --off"
 fi

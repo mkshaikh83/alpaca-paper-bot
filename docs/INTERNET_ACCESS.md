@@ -1,8 +1,33 @@
+# HTTPS, sign-in and putting Kestrel on the internet
+
+## HTTPS on your network
+
+The installer creates a self-signed certificate (`make_cert.sh`) valid for the
+Pi's name and IP addresses, and nginx serves Kestrel on HTTPS (port 443).
+Plain HTTP redirects to it. Browsers warn about a self-signed certificate until
+you accept it once, or install `/etc/ssl/kestrel/kestrel.crt` on your devices
+as trusted.
+
+- **Your own certificate:** put it at `/etc/ssl/kestrel/kestrel.crt` and its key
+  at `/etc/ssl/kestrel/kestrel.key`, then `sudo systemctl reload nginx`. Updates
+  never replace an existing certificate.
+- **New self-signed one** (for example after changing the Pi's IP address):
+  `sudo sh make_cert.sh --renew && sudo systemctl reload nginx` from the repo folder.
+
+## Two-step sign-in, or home network only
+
+Two-step sign-in (password plus a 6-digit authenticator code) is on unless you
+switch it off. Switched off, Kestrel accepts a password alone, but **only from
+private addresses** (your LAN or a VPN): sign-ins and sessions from the internet
+are refused. Switch it on or off on the server only:
+
+    sudo -u alpaca /opt/alpaca-paper-bot/venv/bin/python /opt/alpaca-paper-bot/setup_2fa.py         # on
+    sudo -u alpaca /opt/alpaca-paper-bot/venv/bin/python /opt/alpaca-paper-bot/setup_2fa.py --off   # off
+
 # Putting Kestrel on the internet
 
 Kestrel can be reached from the internet safely behind a TLS-terminating proxy
-such as HAProxy. Sign-in is a password plus a 6-digit authenticator code, every
-time, and sessions last 12 hours.
+such as HAProxy, with two-step sign-in on. Sessions last 12 hours.
 
 ## Before you open it up
 
@@ -20,9 +45,9 @@ time, and sessions last 12 hours.
 
 ## HAProxy
 
-Point HAProxy at the Pi's nginx on port 80. The parts that matter: HTTPS only,
-tell Kestrel the visitor used HTTPS, pass the visitor's address on, and slow
-down anyone hammering the site.
+Point HAProxy at the Pi's nginx on port 443, so the traffic stays encrypted on
+your LAN too. The parts that matter: HTTPS only, tell Kestrel the visitor used
+HTTPS, pass the visitor's address on, and slow down anyone hammering the site.
 
     frontend http_in
         bind :80
@@ -40,7 +65,9 @@ down anyone hammering the site.
 
     backend kestrel
         http-response set-header X-Robots-Tag "noindex, nofollow"
-        server pi 192.168.50.5:80 check
+        # the Pi's self-signed certificate: trust it by copying it to HAProxy,
+        # or use "verify none" if HAProxy and the Pi share a trusted LAN
+        server pi 192.168.50.5:443 ssl verify required ca-file /etc/haproxy/kestrel-pi.crt check
 
 Kestrel reads `X-Forwarded-Proto` (to mark its cookie Secure and send HSTS) and
 `X-Forwarded-For` (to log and rate-limit the real visitor). It works out the

@@ -12,13 +12,15 @@ works, then prints 8 one-time recovery codes. Running it again replaces the old
 authenticator and recovery codes, and signs every device out.
 
     --new-recovery-codes   keep the authenticator, just issue 8 new recovery codes
+    --off                  switch two-step sign-in off: password only, and then ONLY from
+                           your home network (private addresses); add --yes to skip the question
 """
 import sys
 
 import pyotp
 import qrcode
 
-from auth import new_recovery_codes, sign_out_everywhere
+from auth import new_recovery_codes, sign_out_everywhere, two_factor_required
 from database import get_credential, initialize, set_credential
 
 
@@ -44,6 +46,21 @@ def main():
         print("ERROR: set the dashboard username and password first (set_dashboard_password.py)", file=sys.stderr)
         sys.exit(1)
 
+    if "--off" in sys.argv:
+        if "--yes" not in sys.argv:
+            print("Without two-step sign-in, Kestrel only accepts sign-ins from your home network")
+            print("(private addresses such as 192.168.x.x, or a VPN). Sign-ins from the internet are refused.")
+            if input("Switch two-step sign-in off? [y/N] ").strip().lower() not in ("y", "yes"):
+                print("Nothing changed.")
+                return
+        set_credential("require_2fa", "0")
+        for key in ("totp_secret", "totp_last_step", "recovery_codes"):
+            set_credential(key, "")
+        sign_out_everywhere()
+        print("Two-step sign-in is off. Sign-in now needs only the password, and only works from your home network.")
+        print("Every device has been signed out. To turn it back on, run this script without --off.")
+        return
+
     if "--new-recovery-codes" in sys.argv:
         if not get_credential("totp_secret"):
             print("ERROR: two-step sign-in isn't set up yet; run this script without options first", file=sys.stderr)
@@ -51,7 +68,7 @@ def main():
         _print_recovery(new_recovery_codes())
         return
 
-    if get_credential("totp_secret"):
+    if get_credential("totp_secret") and two_factor_required():
         answer = input("Two-step sign-in is already set up. Replace it (your current app entry stops working)? [y/N] ")
         if answer.strip().lower() not in ("y", "yes"):
             print("Nothing changed.")
@@ -72,6 +89,7 @@ def main():
         print("Nothing changed. Run this again when you're ready.", file=sys.stderr)
         sys.exit(1)
 
+    set_credential("require_2fa", "1")
     set_credential("totp_secret", secret)
     set_credential("totp_last_step", "0")
     codes = new_recovery_codes()

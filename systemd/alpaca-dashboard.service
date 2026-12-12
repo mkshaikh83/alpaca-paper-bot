@@ -9,7 +9,9 @@ Group=alpaca
 WorkingDirectory=/opt/alpaca-paper-bot
 Environment=ALPACA_DB_PATH=/opt/alpaca-paper-bot/data/alpaca.db
 Environment=DASHBOARD_BASE_PATH=/alpaca
-ExecStart=/opt/alpaca-paper-bot/venv/bin/waitress-serve --host=127.0.0.1 --port=8765 web_app:app
+# waitress only listens on 127.0.0.1, behind nginx, so the forwarded headers nginx sets
+# (visitor address, HTTPS) can be trusted. Without this flag waitress drops them.
+ExecStart=/opt/alpaca-paper-bot/venv/bin/waitress-serve --host=127.0.0.1 --port=8765 --no-clear-untrusted-proxy-headers web_app:app
 Restart=on-failure
 RestartSec=5
 # NoNewPrivileges is intentionally NOT set here, unlike alpaca-paper-bot.service.

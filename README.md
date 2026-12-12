@@ -1,8 +1,8 @@
-# Kestrel V23.3
+# Kestrel V23.4
 
 A trading bot for Alpaca (paper trading today). The code, services and install folder keep the name `alpaca-paper-bot`, so existing installs update in place.
 
-Sign-in needs a password and an authenticator code. After updating to V23.3, set up two-step sign-in on the server before anyone can sign in: `sudo -u alpaca /opt/alpaca-paper-bot/venv/bin/python /opt/alpaca-paper-bot/setup_2fa.py`. To reach Kestrel from the internet, see [docs/INTERNET_ACCESS.md](docs/INTERNET_ACCESS.md).
+Kestrel is served over HTTPS (self-signed certificate by default). Sign-in needs a password and, unless you switch it off for home-network-only use, an authenticator code. Set up two-step sign-in on the server: `sudo -u alpaca /opt/alpaca-paper-bot/venv/bin/python /opt/alpaca-paper-bot/setup_2fa.py`. To reach Kestrel from the internet, see [docs/INTERNET_ACCESS.md](docs/INTERNET_ACCESS.md).
 
 Run `sudo ./install.sh` on a clean Debian, Ubuntu, or Raspberry Pi OS host. Read `docs/INSTALLATION_GUIDE.md` first.
 

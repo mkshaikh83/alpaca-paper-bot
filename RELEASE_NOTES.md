@@ -1,3 +1,9 @@
+# V23.4: HTTPS by default, optional two-step sign-in
+
+- The installer and update.sh create a self-signed certificate (make_cert.sh) for the Pi's name and addresses; nginx serves Kestrel on HTTPS and redirects HTTP to it; your own certificate at the same path is never replaced
+- Two-step sign-in is now a choice at install time; switched off (setup_2fa.py --off) Kestrel accepts a password alone only from your home network, never from the internet
+- Fix: waitress was dropping the forwarded headers, so sign-in attempts were logged and rate-limited as coming from the Pi itself and HTTPS wasn't detected; it now keeps them (it only listens on 127.0.0.1 behind nginx)
+
 # V23.3: secure sign-in
 
 - New sign-in page with the Kestrel logo, replacing the browser's Basic Auth box
