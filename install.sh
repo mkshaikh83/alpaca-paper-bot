@@ -3,6 +3,20 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 APP=/opt/alpaca-paper-bot
 DB="$APP/data/alpaca.db"
+VERSION=$(cat "$ROOT/VERSION" 2>/dev/null || echo unknown)
+
+# Print the addresses the dashboard can be reached on: every IPv4 address
+# this machine has (from its network settings), plus its hostname.
+show_dashboard_urls() {
+    found=0
+    for ip in $(hostname -I 2>/dev/null); do
+        case "$ip" in *:*|127.*|169.254.*|172.17.*) continue;; esac
+        echo "  http://$ip/alpaca/"
+        found=1
+    done
+    [ "$found" -eq 1 ] || echo '  http://<this server address>/alpaca/ (no IPv4 address found; check: ip -4 addr)'
+    echo "  http://$(hostname)/alpaca/ (if your network resolves the name $(hostname))"
+}
 [ "$(id -u)" -eq 0 ] || { echo 'ERROR: run with sudo' >&2; exit 1; }
 # Some zip clients/download paths don't preserve the executable bit on
 # extraction. Re-assert it here rather than depend on that, since this
@@ -101,6 +115,7 @@ systemctl reload nginx
 sleep 5
 DASH_USER="$DASH_USER" DASH_PASS="$DASH_PASS" "$ROOT/validate_install.sh"
 unset DASH_PASS API_KEY SECRET_KEY
-echo 'V22.2.3 clean installation completed successfully.'
-echo 'Open: http://<server-address>/alpaca/'
+echo "V$VERSION clean installation completed successfully."
+echo 'Open the dashboard at:'
+show_dashboard_urls
 echo "Log in with the dashboard username you set. To change the password later, run: sudo -u alpaca ALPACA_DB_PATH=$DB $APP/venv/bin/python $APP/set_dashboard_password.py"

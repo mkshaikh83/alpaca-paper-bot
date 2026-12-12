@@ -2,6 +2,7 @@
 set -eu
 APP=/opt/alpaca-paper-bot
 DB="$APP/data/alpaca.db"
+VERSION=$(cat "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/VERSION" 2>/dev/null || echo 23.0)
 # DASH_USER/DASH_PASS must be passed in by the caller (install.sh does this)
 # for the authenticated route checks below. The health endpoint is the one
 # route exempt from auth (see web_app.py), so it's checked without -u.
@@ -10,7 +11,7 @@ DB="$APP/data/alpaca.db"
 [ -x "$APP/venv/bin/python" ]
 "$APP/venv/bin/python" -m py_compile "$APP/"*.py
 node --check "$APP/web/app.js"
-grep -q 'app.js?v=22.2.3' "$APP/web/index.html"
+grep -q "app.js?v=$VERSION" "$APP/web/index.html"
 grep -q 'system=systemV2223;' "$APP/web/app.js"
 systemctl is-active --quiet nginx
 systemctl is-active --quiet alpaca-dashboard.service
