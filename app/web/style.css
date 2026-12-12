@@ -54,3 +54,6 @@
 /* V22.2.3 single System composition */
 #app>.service-lifecycle,#app>.operations-centre,#app>.section{margin-bottom:18px}.history-title{margin-top:26px}.operations-centre .operation-actions button{min-height:40px}
 .strategy-active td{background:rgba(80,160,255,.08)} .strategy-switch label{display:block;margin:10px 0} .strategy-guard input{width:auto;margin-right:6px}
+
+/* version badge in the header */
+.brand .ver{font-size:.7em;opacity:.6;font-weight:400;margin-left:.3em}

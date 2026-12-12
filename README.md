@@ -1,4 +1,4 @@
-# Alpaca Paper Bot V22.2.3 Clean Installer
+# Alpaca Paper Bot V23.0
 
 Run `sudo ./install.sh` on a clean Debian, Ubuntu, or Raspberry Pi OS host. Read `docs/INSTALLATION_GUIDE.md` first.
 

@@ -1,8 +1,8 @@
-# Alpaca Paper Bot V22.2.3 Clean Installation Guide
+# Alpaca Paper Bot V23.0 Clean Installation Guide
 
 ## Scope
 
-This package installs Alpaca Paper Bot V22.2.3 on a clean Debian, Ubuntu, or Raspberry Pi OS host. The installer creates the service account, application folders, Python environment, SQLite database, Nginx reverse proxy, systemd services, log rotation and initial configuration.
+This package installs Alpaca Paper Bot V23.0 on a clean Debian, Ubuntu, or Raspberry Pi OS host. The installer creates the service account, application folders, Python environment, SQLite database, Nginx reverse proxy, systemd services, log rotation and initial configuration.
 
 ## Requirements
 

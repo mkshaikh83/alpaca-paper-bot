@@ -1,4 +1,4 @@
-# Alpaca Paper Bot V22.2.3 User Manual
+# Alpaca Paper Bot V23.0 User Manual
 
 ## Dashboard
 

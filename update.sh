@@ -24,6 +24,20 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 APP=${ALPACA_APP_DIR:-/opt/alpaca-paper-bot}       # overridable only for testing
+VERSION=$(cat "$ROOT/VERSION" 2>/dev/null || echo unknown)
+
+# Print the addresses the dashboard can be reached on: every IPv4 address
+# this machine has (from its network settings), plus its hostname.
+show_dashboard_urls() {
+    found=0
+    for ip in $(hostname -I 2>/dev/null); do
+        case "$ip" in *:*|127.*|169.254.*|172.17.*) continue;; esac
+        echo "  http://$ip/alpaca/"
+        found=1
+    done
+    [ "$found" -eq 1 ] || echo '  http://<this server address>/alpaca/ (no IPv4 address found; check: ip -4 addr)'
+    echo "  http://$(hostname)/alpaca/ (if your network resolves the name $(hostname))"
+}
 ETC=${ALPACA_ETC_DIR:-/etc}
 SBIN=${ALPACA_SBIN_DIR:-/usr/local/sbin}
 DB="$APP/data/alpaca.db"
@@ -156,6 +170,8 @@ if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --short HEAD >/dev
     version=" to $(git -C "$ROOT" rev-parse --abbrev-ref HEAD)@$(git -C "$ROOT" rev-parse --short HEAD)"
 fi
 say ""
-say "Update complete${version}. Both services are running."
+say "Update to V$VERSION complete${version}. Both services are running."
+say "Open the dashboard at:"
+show_dashboard_urls
 say "Backups: $CODE_BACKUP (code), $DB_BACKUP (database)"
 say "Undo with: sudo sh $ROOT/update.sh --rollback"
