@@ -143,3 +143,4 @@ main{width:min(1320px,calc(100% - 40px))}
  .k-big{font-size:34px}.k-hero{padding:18px}
  .kpi b{font-size:clamp(16px,5vw,24px);overflow-wrap:anywhere}
 }
+:root{color-scheme:dark}

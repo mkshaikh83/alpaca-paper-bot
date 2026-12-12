@@ -54,14 +54,15 @@ class OverviewTests(unittest.TestCase):
         self.assertNotIn("(current)", stop["strategy_name"])
         self.assertAlmostEqual(stop["distance_pct"], round((104 - 95) / 104 * 100, 2))
 
-    def test_flat_symbol_has_no_stop_and_spark_is_in_time_order(self):
+    def test_flat_symbol_has_no_stop_and_spark_is_daily_in_time_order(self):
         now = datetime.now(timezone.utc)
-        for i, price in enumerate((10.0, 11.0, 12.0)):
-            self._snapshot("SPY", 0, 0, price, now - timedelta(hours=3 - i))
+        for day, prices in enumerate(((10.0, 10.1), (11.0, 11.1), (12.0, 12.1))):
+            for i, price in enumerate(prices):   # two snapshots a day, like the bot's two writers per cycle
+                self._snapshot("SPY", 0, 0, price, now - timedelta(days=2 - day, minutes=5 - i))
         with mock.patch.object(overview, "_market_clock", return_value={"known": False}):
             data = overview.payload()
         self.assertIsNone(data["positions"]["SPY"]["stop"])
-        self.assertEqual(data["positions"]["SPY"]["spark"], [10.0, 11.0, 12.0])
+        self.assertEqual(data["positions"]["SPY"]["spark"], [10.1, 11.1, 12.1])
 
     def test_bot_running_depends_on_the_last_cycle(self):
         with database.connect() as db:
