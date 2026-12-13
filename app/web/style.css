@@ -155,3 +155,5 @@ main{width:min(1320px,calc(100% - 40px))}
 .k-banner a{white-space:nowrap;font-size:13px}
 a.k-pill{color:#C5CBD3}a.k-pill:hover{color:var(--text);border-color:#3A4250}
 .k-signout{background:transparent;border:1px solid var(--line);color:var(--muted);padding:6px 12px;border-radius:8px;font:500 13px var(--font-ui);margin:0;min-height:32px}.k-signout:hover{color:var(--text);border-color:#3A4250}
+/* Sign out sits at the right-hand edge of the header, on whichever row it lands */
+.k-signout{margin-left:auto}
