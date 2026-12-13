@@ -234,6 +234,8 @@ function kChrome(){
  sub.innerHTML=sec.pages.length>1?`<div class="k-subnav-inner">${sec.pages.map(([path,label])=>`<a href="/alpaca/${path}" class="${path===p?'active':''}">${label}</a>`).join('')}</div>`:'';
  $('#nav')?.classList.remove('open');
 }
+K.eq={};
+async function kEquity(period){const c=K.eq[period];if(c&&Date.now()-c.at<60000)return c.points;const r=await get('/alpaca/api/equity?period='+encodeURIComponent(period));K.eq[period]={at:Date.now(),points:r.points};return r.points}
 function kGetOverview(force){
  if(!force&&K.ov&&Date.now()-K.ovAt<20000)return Promise.resolve(K.ov);
  if(K.ovPending)return K.ovPending;
@@ -317,8 +319,10 @@ async function overview(){
  let o;try{o=await Promise.race([kGetOverview(),new Promise((_,no)=>setTimeout(()=>no(Error('slow')),8000))])}catch(e){o=K.ov||{positions:{},strategy:{name:'-'},strategy_names:{},bot:{},mode:'paper'};kGetOverview().then(()=>{if(kPath()==='')overview()}).catch(()=>{})}
  try{
  if(t!==K.token||kPath()!=='')return;
- const d=data,ov=d.overview,an=d.analytics||{},hist=d.equity_history||[];
- const cut={'1W':7,'1M':31,'3M':93}[K.period],since=cut?Date.now()-cut*864e5:0,pts=hist.filter(x=>new Date(x.timestamp).getTime()>=since);
+ const d=data,ov=d.overview,an=d.analytics||{};
+ // each period loads its own history from the server (the dashboard data only holds the latest 1,000 snapshots)
+ let pts;try{pts=await kEquity(K.period)}catch(e){const cut={'1W':7,'1M':31,'3M':93}[K.period],since=cut?Date.now()-cut*864e5:0;pts=(d.equity_history||[]).filter(x=>new Date(x.timestamp).getTime()>=since)}
+ if(t!==K.token||kPath()!=='')return;
  const first=pts.length?+pts[0].equity:+ov.equity,change=+ov.equity-first,changePct=first?change/first*100:0;
  const syms=d.symbols||[],open=syms.filter(x=>Math.abs(+(x.position||{}).qty||0)>0),watching=syms.filter(x=>x.enabled&&!open.includes(x));
  const ups=open.filter(x=>+x.open_pnl>=0).length,periodName={'1W':'this week','1M':'this month','3M':'last 3 months','All':'since records began'}[K.period];
