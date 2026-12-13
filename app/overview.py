@@ -81,6 +81,35 @@ def _stop_for(db, symbol, qty, price):
             "distance_pct": round((price - levels.effective) / price * 100, 2) if price else None}
 
 
+PERIOD_DAYS = {"1W": 7, "1M": 31, "3M": 93, "All": None}
+MAX_POINTS = 600
+
+
+def equity_series(period: str, now=None):
+    """Account equity for one chart period, thinned to at most MAX_POINTS points (the last
+    snapshot in each time bucket), so "All" is as quick to draw as "1W". The first snapshot of
+    the period and the newest are always included, so the chart starts and ends at the right balance."""
+    if period not in PERIOD_DAYS:
+        raise ValueError(f"unknown period {period!r}; use one of {', '.join(PERIOD_DAYS)}")
+    now = now or datetime.now(timezone.utc)
+    days = PERIOD_DAYS[period]
+    with connect() as db:
+        if days is None:
+            first = db.execute("SELECT CAST(strftime('%s', MIN(timestamp)) AS INTEGER) FROM equity_snapshots").fetchone()[0]
+            since = first or int(now.timestamp())
+        else:
+            since = int(now.timestamp()) - days * 86400
+        bucket = max(1, (int(now.timestamp()) - since) // MAX_POINTS)
+        rows = db.execute(
+            "SELECT timestamp, equity FROM equity_snapshots WHERE id IN ("
+            "  SELECT MAX(id) FROM equity_snapshots WHERE CAST(strftime('%s', timestamp) AS INTEGER) >= ? "
+            "  GROUP BY CAST(strftime('%s', timestamp) AS INTEGER) / ?"
+            ") OR id = (SELECT MAX(id) FROM equity_snapshots)"
+            " OR id = (SELECT MIN(id) FROM equity_snapshots WHERE CAST(strftime('%s', timestamp) AS INTEGER) >= ?)"
+            " ORDER BY id", (since, bucket, since)).fetchall()
+    return {"period": period, "points": [{"timestamp": r["timestamp"], "equity": float(r["equity"])} for r in rows]}
+
+
 def payload():
     names = {s["key"]: s["name"].replace(" (current)", "") for s in catalogue()}
     with connect() as db:

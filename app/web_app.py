@@ -19,7 +19,7 @@ from trade_journal import payload as journal_payload,export as journal_export,re
 from operational_control import run_reconciliation,rebuild_positions,stale_orders,cancel_stale_order,history as operational_history,refresh_orders,refresh_positions,revalidate_readiness,acknowledge_warning,history_page
 from service_lifecycle import status_payload as service_lifecycle_status
 import config
-from overview import payload as overview_payload
+from overview import payload as overview_payload, equity_series
 from admin import *
 BASE_PATH=os.getenv('DASHBOARD_BASE_PATH','/alpaca').rstrip('/');STATIC_DIR=Path(__file__).parent/'web';app=Flask(__name__,static_folder=None)
 
@@ -413,6 +413,11 @@ def health():return jsonify({'ok':True,'database':str(DB_PATH)})
 @app.get(BASE_PATH+'/<path:path>')
 def spa(path=''):return send_from_directory(STATIC_DIR,'index.html')
 # Switchable strategies (strategy_library.py)
+@app.get(BASE_PATH+'/api/equity')
+def api_equity():
+    try:return jsonify(equity_series(request.args.get('period','1M')))
+    except ValueError as e:return jsonify({'error':str(e)}),400
+
 @app.get(BASE_PATH+'/api/overview')
 def api_overview():
     try:return jsonify(overview_payload())
