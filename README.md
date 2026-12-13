@@ -4,6 +4,8 @@ A trading bot for Alpaca (paper trading today). The code, services and install f
 
 Kestrel is served over HTTPS (self-signed certificate by default). Sign-in needs a password and, unless you switch it off for home-network-only use, an authenticator code. Set up two-step sign-in on the server: `sudo -u alpaca /opt/alpaca-paper-bot/venv/bin/python /opt/alpaca-paper-bot/setup_2fa.py`. To reach Kestrel from the internet, see [docs/INTERNET_ACCESS.md](docs/INTERNET_ACCESS.md).
 
+**User guide:** [docs/Kestrel_User_Guide.pdf](docs/Kestrel_User_Guide.pdf) covers installing, the dashboard, strategies, stops, sign-in and HTTPS, HAProxy, backtesting and troubleshooting. The V22.2.3 documents in `docs/` are kept for reference and describe the older version.
+
 Run `sudo ./install.sh` on a clean Debian, Ubuntu, or Raspberry Pi OS host. Read `docs/INSTALLATION_GUIDE.md` first.
 
 This package contains the complete application source, Python requirements, systemd services, Nginx proxy, log rotation, validation, uninstall tooling and documentation. No credentials or previous database are included.
